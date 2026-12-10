@@ -110,6 +110,13 @@ class QueueRepository:
         )
         return self.session.scalars(statement).first()
 
+    def list_active_entries(self) -> list[QueueEntry]:
+        """Return entries currently called or receiving service."""
+        statement = select(QueueEntry).where(
+            QueueEntry.status.in_([Status.CALLED.value, Status.IN_SERVICE.value])
+        )
+        return list(self.session.scalars(statement).all())
+
     def claim(self, entry_id: int, doctor_id: int, now: datetime) -> bool:
         """Atomically claim a waiting ticket only if the doctor remains free."""
         active_doctor_entry = (

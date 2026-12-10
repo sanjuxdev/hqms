@@ -2,23 +2,57 @@
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 
-from app.database import init_db
+from app.api import doctors, patients, queue
+from app.database import SessionLocal, init_db
+from app.errors import QueueError
+from app.models import Doctor
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     """Initialize persistent tables before serving requests."""
     init_db()
+    with SessionLocal() as session:
+        if session.query(Doctor).count() == 0:
+            session.add_all([Doctor(name="Doctor 1"), Doctor(name="Doctor 2")])
+            session.commit()
     yield
 
 
 app = FastAPI(title="Hospital Queue Management System", lifespan=lifespan)
+
+app.include_router(patients.router)
+app.include_router(queue.router)
+app.include_router(doctors.router)
+
+
+@app.exception_handler(QueueError)
+async def queue_error_handler(_request, exc: QueueError) -> JSONResponse:
+    """Map expected queue-domain failures to stable API error responses."""
+    status = {
+        "NOT_FOUND": 404,
+        "QUEUE_EMPTY": 404,
+        "INVALID_TRANSITION": 409,
+        "DOCTOR_BUSY": 409,
+    }.get(exc.code, 400)
+    return JSONResponse(
+        status_code=status,
+        content={"error": {"code": exc.code, "message": str(exc)}},
+    )
 
 
 @app.get("/api/health")
 def health() -> dict[str, str]:
     """Report liveness of the HQMS API."""
     return {"status": "ok"}
+
+
+static_dir = Path(__file__).resolve().parent / "static"
+if static_dir.exists():
+    app.mount("/static", StaticFiles(directory=static_dir), name="static")

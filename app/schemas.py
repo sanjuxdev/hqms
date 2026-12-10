@@ -1,0 +1,51 @@
+"""Pydantic request and response schemas for the public API."""
+
+from datetime import datetime
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.enums import TriageLevel
+
+
+class PatientCreate(BaseModel):
+    """Patient registration request; only the triage level is accepted."""
+
+    triage_level: TriageLevel
+
+
+class CallNext(BaseModel):
+    """Request body identifying the calling doctor."""
+
+    doctor_id: int = Field(gt=0)
+
+
+class EntryOut(BaseModel):
+    """Public queue entry without patient-identifying fields."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    ticket_code: str
+    triage_level: int
+    status: str
+    doctor_id: int | None
+    arrived_at: datetime
+    called_at: datetime | None
+    started_at: datetime | None
+    completed_at: datetime | None
+
+
+class DoctorOut(BaseModel):
+    """Doctor label and current active queue entry."""
+
+    id: int
+    name: str
+    is_active: bool
+    current_entry: EntryOut | None
+
+
+class SnapshotOut(BaseModel):
+    """Now-serving entries and next waiting entries."""
+
+    now_serving: list[EntryOut]
+    next: list[EntryOut]
