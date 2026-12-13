@@ -1,0 +1,15 @@
+4a4434b phase-7: complete release — all 12 portfolio drafts, final documentation, ready for v1.0
+1b01c98 phase-7: add demo script, polish README with architecture diagram and known limitations, add traceability matrix
+ef7c302 phase-6: complete hardening gate — WAL mode, load test p95 160ms, all gates passed
+1d8431c phase-5: add live analytics and synthetic data
+23e1e33 phase-4: build accessible queue kiosk and display pages
+303524d phase-3: expose queue workflows through tested REST API
+0838677 phase-2: verify queue service and concurrency gates
+29c29f3 phase-1: verify data layer and align data model
+1108199 phase-0: fix lint and complete setup evidence
+40e9c12 phase-3: add initial REST API draft (gate incomplete)
+6a4ab2c phase-0: document gate evidence and next actions
+dd9cdfa phase-2: implement queue domain and service
+0eb19bd phase-1: add data models and queue repository
+6763e85 phase-0: add project scaffold and health check
+9534e83 Add essential HQMS build files
