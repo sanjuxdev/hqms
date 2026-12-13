@@ -1,10 +1,12 @@
 """FastAPI application entry point."""
 
+import asyncio
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -13,17 +15,39 @@ from app.api import doctors, patients, queue, stats, stream, synthetic
 from app.database import SessionLocal, init_db
 from app.errors import QueueError
 from app.models import Doctor
+from app.services.queue_service import QueueService
+
+logger = logging.getLogger(__name__)
+
+
+async def _expire_called_entries() -> None:
+    """Check stale called entries every 30 seconds using fresh sessions."""
+    while True:
+        await asyncio.sleep(30)
+        try:
+            with SessionLocal() as session:
+                QueueService(session).expire_called()
+        except Exception:
+            logger.exception("Background no-show expiry failed")
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-    """Initialize persistent tables before serving requests."""
+    """Initialize persistent tables and run the no-show expiry worker."""
     init_db()
     with SessionLocal() as session:
         if session.query(Doctor).count() == 0:
             session.add_all([Doctor(name="Doctor 1"), Doctor(name="Doctor 2")])
             session.commit()
-    yield
+    expiry_task = asyncio.create_task(_expire_called_entries())
+    try:
+        yield
+    finally:
+        expiry_task.cancel()
+        try:
+            await expiry_task
+        except asyncio.CancelledError:
+            pass
 
 
 app = FastAPI(title="Hospital Queue Management System", lifespan=lifespan)
@@ -38,7 +62,8 @@ app.include_router(synthetic.router)
 
 @app.exception_handler(QueueError)
 async def queue_error_handler(_request: Request, exc: QueueError) -> JSONResponse:
-    """Map expected queue-domain failures to stable API error responses."""
+    """Log and map expected queue-domain failures to stable API responses."""
+    logger.warning("Queue request rejected: %s", exc)
     status = {
         "NOT_FOUND": 404,
         "QUEUE_EMPTY": 404,
@@ -51,11 +76,19 @@ async def queue_error_handler(_request: Request, exc: QueueError) -> JSONRespons
     )
 
 
+@app.exception_handler(HTTPException)
+async def http_error_handler(_request: Request, exc: HTTPException) -> JSONResponse:
+    """Log explicit HTTP errors while preserving FastAPI's status and detail."""
+    logger.warning("HTTP request rejected (%s): %s", exc.status_code, exc.detail)
+    return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
+
+
 @app.exception_handler(RequestValidationError)
 async def validation_error_handler(
     _request: Request, exc: RequestValidationError
 ) -> JSONResponse:
-    """Return request validation failures in the documented error envelope."""
+    """Log malformed requests and return the documented validation envelope."""
+    logger.warning("Request validation failed: %s", exc)
     return JSONResponse(
         status_code=422,
         content={

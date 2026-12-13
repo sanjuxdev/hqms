@@ -20,6 +20,16 @@ def test_static_pages_return_expected_controls() -> None:
             assert expected in response.text
 
 
+def test_console_disables_actions_during_request() -> None:
+    """NFR-05: doctor actions stay disabled during an in-flight request."""
+    with TestClient(app) as client:
+        response = client.get("/console.html")
+    assert response.status_code == 200
+    assert "let actionInFlight = false" in response.text
+    assert "if (actionInFlight) return" in response.text
+    assert "actionInFlight || Boolean(currentEntry)" in response.text
+
+
 def test_static_assets_are_served() -> None:
     """NFR-06: shared stylesheet and JavaScript are served from static paths."""
     with TestClient(app) as client:

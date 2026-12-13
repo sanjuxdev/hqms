@@ -5,7 +5,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.domain import ALLOWED, assert_transition, format_ticket, pick_next
+from app.domain import (
+    ALLOWED,
+    assert_transition,
+    effective_level,
+    format_ticket,
+    pick_next,
+)
 from app.enums import Status, TriageLevel
 from app.errors import InvalidTransition
 
@@ -43,6 +49,40 @@ def test_tie_broken_by_id() -> None:
 def test_pick_next_empty_returns_none() -> None:
     """FR-04: no waiting entries produces no candidate."""
     assert pick_next([]) is None
+
+
+def test_effective_level_promotes_after_threshold() -> None:
+    """FR-14: routine promotes at each full aging interval, capped at emergency."""
+    arrival = datetime(2026, 1, 1, 9)
+    assert effective_level(3, arrival, arrival + timedelta(minutes=59), 60) == 3
+    assert effective_level(3, arrival, arrival + timedelta(minutes=60), 60) == 2
+    assert effective_level(3, arrival, arrival + timedelta(minutes=120), 60) == 1
+    assert effective_level(3, arrival, arrival + timedelta(minutes=300), 60) == 1
+
+
+def test_aging_disabled_when_zero() -> None:
+    """FR-14: zero aging preserves the original triage classification."""
+    arrival = datetime(2026, 1, 1, 9)
+    assert effective_level(3, arrival, arrival + timedelta(days=3), 0) == 3
+    assert effective_level(2, arrival, arrival + timedelta(days=3), 0) == 2
+
+
+def test_aged_routine_beats_fresh_urgent() -> None:
+    """FR-14: a routine waiting one interval ties urgent and wins FIFO."""
+    arrival = datetime(2026, 1, 1, 9)
+    routine = SimpleNamespace(triage_level=3, arrived_at=arrival, id=1)
+    urgent = SimpleNamespace(triage_level=2, arrived_at=arrival + timedelta(minutes=61), id=2)
+    assert pick_next([urgent, routine], arrival + timedelta(minutes=61), 60) is routine
+
+
+def test_pick_next_rejects_aging_without_clock_and_negative_interval() -> None:
+    """FR-14: invalid aging configuration is rejected before candidate selection."""
+    with pytest.raises(ValueError, match="now is required"):
+        pick_next([_candidate(3, 0, 1)], aging_minutes=60)
+    with pytest.raises(ValueError, match="non-negative"):
+        pick_next([_candidate(3, 0, 1)], aging_minutes=-1)
+    with pytest.raises(ValueError, match="non-negative"):
+        effective_level(3, datetime(2026, 1, 1, 9), datetime(2026, 1, 1, 10), -1)
 
 
 def test_every_allowed_transition_passes() -> None:

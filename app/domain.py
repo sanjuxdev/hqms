@@ -1,6 +1,7 @@
 """Pure deterministic queue state and priority rules."""
 
 from collections.abc import Iterable
+from datetime import datetime
 from typing import Protocol
 
 from app.enums import Status, TriageLevel
@@ -11,7 +12,7 @@ class QueueCandidate(Protocol):
     """Minimum fields required to select the next queue entry."""
 
     triage_level: int
-    arrived_at: object
+    arrived_at: datetime
     id: int
 
 
@@ -37,11 +38,38 @@ def assert_transition(current: Status, new: Status) -> None:
         raise InvalidTransition(f"Cannot go from {current.value} to {new.value}")
 
 
-def pick_next(waiting: Iterable[QueueCandidate]) -> QueueCandidate | None:
-    """FR-03: prioritize triage, then FIFO, then lower entry id."""
+def effective_level(
+    triage_level: int, arrived_at: datetime, now: datetime, aging_minutes: int
+) -> int:
+    """FR-14: promote each waiting level once per aging interval, never above emergency."""
+    if aging_minutes < 0:
+        raise ValueError("aging_minutes must be non-negative")
+    if aging_minutes == 0:
+        return int(triage_level)
+    waited = max(0.0, (now - arrived_at).total_seconds() / 60)
+    promotions = int(waited // aging_minutes)
+    return max(int(TriageLevel.EMERGENCY), int(triage_level) - promotions)
+
+
+def pick_next(
+    waiting: Iterable[QueueCandidate],
+    now: datetime | None = None,
+    aging_minutes: int = 0,
+) -> QueueCandidate | None:
+    """FR-03/FR-14: choose effective triage, then FIFO, then lower entry id."""
+    if aging_minutes < 0:
+        raise ValueError("aging_minutes must be non-negative")
+    if aging_minutes and now is None:
+        raise ValueError("now is required when aging is enabled")
     return min(
         waiting,
-        key=lambda entry: (entry.triage_level, entry.arrived_at, entry.id),
+        key=lambda entry: (
+            effective_level(entry.triage_level, entry.arrived_at, now, aging_minutes)
+            if now is not None
+            else entry.triage_level,
+            entry.arrived_at,
+            entry.id,
+        ),
         default=None,
     )
 

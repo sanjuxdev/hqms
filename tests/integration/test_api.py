@@ -191,7 +191,46 @@ def test_list_doctors_includes_current_entry(client: TestClient) -> None:
     ],
 )
 def test_request_validation(client: TestClient, path: str, payload: dict[str, int]) -> None:
-    """FR-01: required request fields validate and malformed JSON is rejected."""
+    """NFR-06: required request fields accept valid payloads."""
     assert client.post(path, json=payload).status_code in {200, 201, 404}
-    response = client.post(path, content="{", headers={"content-type": "application/json"})
+
+
+def test_malformed_json_returns_422(client: TestClient) -> None:
+    """NFR-06: malformed JSON returns the standard validation error envelope."""
+    response = client.post(
+        "/api/patients", content="{", headers={"content-type": "application/json"}
+    )
     assert response.status_code == 422
+    assert response.json()["error"]["code"] == "VALIDATION_ERROR"
+
+
+def test_numeric_fields_reject_string_coercion(client: TestClient) -> None:
+    """NFR-06: integer API controls reject strings instead of coercing them."""
+    response = client.post("/api/queue/call-next", json={"doctor_id": "1"})
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "VALIDATION_ERROR"
+
+
+def test_extra_fields_rejected_422(client: TestClient) -> None:
+    """NFR-06: public request contracts reject unspecified fields."""
+    patient = client.post("/api/patients", json={"triage_level": 3, "name": "not accepted"})
+    call = client.post("/api/queue/call-next", json={"doctor_id": 1, "override": True})
+    assert patient.status_code == call.status_code == 422
+    assert patient.json()["error"]["code"] == "VALIDATION_ERROR"
+    assert call.json()["error"]["code"] == "VALIDATION_ERROR"
+
+
+def test_no_personal_fields_anywhere_in_schema(session: Session) -> None:
+    """NFR-03: persistence schemas contain no direct patient identifiers."""
+    from sqlalchemy import inspect
+
+    columns = {
+        column["name"].casefold()
+        for table in inspect(session.get_bind()).get_table_names()
+        for column in inspect(session.get_bind()).get_columns(table)
+    }
+    forbidden = {
+        "first_name", "last_name", "full_name", "patient_name", "phone",
+        "phone_number", "email", "national_id", "ssn", "date_of_birth", "address",
+    }
+    assert not columns & forbidden

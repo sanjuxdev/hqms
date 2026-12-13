@@ -27,6 +27,7 @@
   <script src="/static/js/common.js"></script>
   <script>
     let currentEntry = null;
+    let actionInFlight = false;
     const select = document.getElementById("doctor-select");
     const buttons = ["call-next", "start", "complete", "no-show"].map((id) => document.getElementById(id));
 
@@ -45,24 +46,28 @@
       currentEntry = doctor ? doctor.current_entry : null;
       document.getElementById("current-ticket").textContent = currentEntry ? currentEntry.ticket_code : "—";
       document.getElementById("waiting-count").textContent = String(waiting.length);
-      document.getElementById("call-next").disabled = Boolean(currentEntry) || waiting.length === 0;
-      document.getElementById("start").disabled = !currentEntry || currentEntry.status !== "CALLED";
-      document.getElementById("complete").disabled = !currentEntry || currentEntry.status !== "IN_SERVICE";
-      document.getElementById("no-show").disabled = !currentEntry || currentEntry.status !== "CALLED";
+      document.getElementById("call-next").disabled = actionInFlight || Boolean(currentEntry) || waiting.length === 0;
+      document.getElementById("start").disabled = actionInFlight || !currentEntry || currentEntry.status !== "CALLED";
+      document.getElementById("complete").disabled = actionInFlight || !currentEntry || currentEntry.status !== "IN_SERVICE";
+      document.getElementById("no-show").disabled = actionInFlight || !currentEntry || currentEntry.status !== "CALLED";
+      select.disabled = actionInFlight;
     }
 
     async function action(button, callback) {
-      button.disabled = true;
+      if (actionInFlight) return;
+      actionInFlight = true;
+      buttons.forEach((item) => { item.disabled = true; });
+      select.disabled = true;
       clearError("console-error");
       document.getElementById("console-message").hidden = true;
       try {
         await callback();
-        await refresh();
       } catch (error) {
         const friendly = error.code === "QUEUE_EMPTY" ? "No patients waiting." :
           error.code === "DOCTOR_BUSY" ? "Finish the current patient first." : error.message;
         showError("console-error", friendly || "The action could not be completed.");
       } finally {
+        actionInFlight = false;
         await refresh();
       }
     }

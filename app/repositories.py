@@ -50,6 +50,14 @@ class QueueRepository:
         """Return queue entries for administrative analytics calculations."""
         return list(self.session.scalars(select(QueueEntry)).all())
 
+    def list_expired_called(self, cutoff: datetime) -> list[QueueEntry]:
+        """Return called tickets older than the strict no-show grace cutoff."""
+        statement = select(QueueEntry).where(
+            QueueEntry.status == Status.CALLED.value,
+            QueueEntry.called_at < cutoff,
+        )
+        return list(self.session.scalars(statement).all())
+
     def count_prefix_today(self, prefix: str, day: date) -> int:
         """Count ticket codes for one triage prefix and naive-UTC calendar day."""
         start = datetime.combine(day, time.min)

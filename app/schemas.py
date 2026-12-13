@@ -10,13 +10,17 @@ from app.enums import TriageLevel
 class PatientCreate(BaseModel):
     """Patient registration request; only the triage level is accepted."""
 
+    model_config = ConfigDict(extra="forbid")
+
     triage_level: TriageLevel
 
 
 class CallNext(BaseModel):
     """Request body identifying the calling doctor."""
 
-    doctor_id: int = Field(gt=0)
+    model_config = ConfigDict(extra="forbid")
+
+    doctor_id: int = Field(gt=0, strict=True)
 
 
 class EntryOut(BaseModel):
@@ -47,8 +51,10 @@ class DoctorOut(BaseModel):
 class SyntheticCreate(BaseModel):
     """Development-only synthetic traffic request."""
 
-    count: int = Field(ge=0, le=5000)
-    seed: int = 42
+    model_config = ConfigDict(extra="forbid")
+
+    count: int = Field(ge=0, le=5000, strict=True)
+    seed: int = Field(default=42, strict=True)
 
 
 class SnapshotOut(BaseModel):

@@ -13,9 +13,9 @@ from app.models import Doctor, Patient, QueueEntry, QueueEvent
 from app.services.queue_service import QueueService
 
 
-def test_parallel_calls_claim_distinct_entries(tmp_path: Path) -> None:
-    """NFR-02: concurrent doctors claim each entry and event only once."""
-    database_path = tmp_path / "concurrency.db"
+def _run_parallel_claims(tmp_path: Path, worker_count: int, entry_count: int) -> None:
+    """Exercise atomic claims with one task per doctor against file-backed SQLite."""
+    database_path = tmp_path / f"concurrency-{worker_count}.db"
     engine = create_engine(
         f"sqlite:///{database_path}",
         connect_args={"check_same_thread": False, "timeout": 30},
@@ -31,9 +31,12 @@ def test_parallel_calls_claim_distinct_entries(tmp_path: Path) -> None:
     factory = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
     now = datetime(2026, 1, 12, 9)
     with factory.begin() as session:
-        doctors = [Doctor(name=f"Doctor {index}", is_active=True) for index in range(5)]
+        doctors = [
+            Doctor(name=f"Doctor {index}", is_active=True)
+            for index in range(worker_count)
+        ]
         session.add_all(doctors)
-        for index in range(20):
+        for index in range(entry_count):
             patient = Patient(triage_level=int(TriageLevel.ROUTINE), created_at=now)
             session.add(patient)
             session.flush()
@@ -50,7 +53,7 @@ def test_parallel_calls_claim_distinct_entries(tmp_path: Path) -> None:
     def call_rounds(doctor_id: int) -> tuple[int, str | None]:
         successes = 0
         failure = None
-        for _ in range(4):
+        for _ in range((entry_count + worker_count - 1) // worker_count):
             with factory() as session:
                 try:
                     service = QueueService(session, clock=lambda: now)
@@ -65,8 +68,8 @@ def test_parallel_calls_claim_distinct_entries(tmp_path: Path) -> None:
         return successes, failure
 
     try:
-        with ThreadPoolExecutor(max_workers=5) as pool:
-            results = list(pool.map(call_rounds, range(1, 6)))
+        with ThreadPoolExecutor(max_workers=worker_count) as pool:
+            results = list(pool.map(call_rounds, range(1, worker_count + 1)))
         with factory() as session:
             called = list(
                 session.scalars(
@@ -82,9 +85,9 @@ def test_parallel_calls_claim_distinct_entries(tmp_path: Path) -> None:
             assert len(called) == sum(successes for successes, _ in results)
             assert len({entry.id for entry in called}) == len(called)
             assert len(call_events) == len(called)
-            assert {entry.doctor_id for entry in called} == {1, 2, 3, 4, 5}
+            assert {entry.doctor_id for entry in called} == set(range(1, worker_count + 1))
             assert all(entry.status == "COMPLETED" for entry in called)
-            for doctor_id in range(1, 6):
+            for doctor_id in range(1, worker_count + 1):
                 active = [
                     entry
                     for entry in called
@@ -95,3 +98,13 @@ def test_parallel_calls_claim_distinct_entries(tmp_path: Path) -> None:
     finally:
         Base.metadata.drop_all(engine)
         engine.dispose()
+
+
+def test_parallel_calls_claim_distinct_entries(tmp_path: Path) -> None:
+    """NFR-02: five doctors concurrently claim distinct entries and log once."""
+    _run_parallel_claims(tmp_path, worker_count=5, entry_count=20)
+
+
+def test_concurrency_50_parallel_calls_no_duplicates(tmp_path: Path) -> None:
+    """NFR-02: fifty simultaneous doctors never double-claim the same ticket."""
+    _run_parallel_claims(tmp_path, worker_count=50, entry_count=50)

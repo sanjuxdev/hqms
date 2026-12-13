@@ -1,11 +1,12 @@
 """Queue use cases coordinating domain rules and repository transactions."""
 
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.domain import assert_transition, format_ticket, pick_next
 from app.enums import EventType, Status, TriageLevel
 from app.errors import DoctorBusy, NotFound, QueueEmpty
@@ -13,6 +14,7 @@ from app.models import Doctor, QueueEntry
 from app.repositories import QueueRepository
 
 logger = logging.getLogger(__name__)
+CLAIM_RETRIES = 100
 
 
 def utcnow() -> datetime:
@@ -23,9 +25,19 @@ def utcnow() -> datetime:
 class QueueService:
     """Implement registration, claiming, and lifecycle state changes."""
 
-    def __init__(self, session: Session, clock=utcnow) -> None:
+    def __init__(
+        self,
+        session: Session,
+        clock=utcnow,
+        grace_minutes: int | None = None,
+        aging_minutes: int | None = None,
+    ) -> None:
         self.session = session
         self.clock = clock
+        self.grace_minutes = settings.grace_minutes if grace_minutes is None else grace_minutes
+        self.aging_minutes = settings.aging_minutes if aging_minutes is None else aging_minutes
+        if self.grace_minutes < 0 or self.aging_minutes < 0:
+            raise ValueError("grace_minutes and aging_minutes must be non-negative")
         self.repo = QueueRepository(session)
 
     def register(self, triage: TriageLevel):
@@ -41,16 +53,25 @@ class QueueService:
         return entry
 
     def call_next(self, doctor_id: int):
-        """FR-04: atomically assign the highest-priority waiting patient."""
+        """FR-04: expire stale calls, then atomically assign the next waiter."""
+        self.expire_called(self.clock())
         doctor = self.repo.get_doctor(doctor_id)
         if doctor is None or not doctor.is_active:
-            raise NotFound(f"Doctor {doctor_id} not found")
+            error = NotFound(f"Doctor {doctor_id} not found")
+            logger.warning("Queue request rejected: %s", error)
+            raise error
         if self.repo.doctor_active_entry(doctor_id):
-            raise DoctorBusy(f"Doctor {doctor_id} already has a patient")
-        for _ in range(10):
-            candidate = pick_next(self.repo.list_waiting())
+            error = DoctorBusy(f"Doctor {doctor_id} already has a patient")
+            logger.warning("Queue request rejected: %s", error)
+            raise error
+        for _ in range(CLAIM_RETRIES):
+            candidate = pick_next(
+                self.repo.list_waiting(), self.clock(), self.aging_minutes
+            )
             if candidate is None:
-                raise QueueEmpty("No patients waiting")
+                error = QueueEmpty("No patients waiting")
+                logger.warning("Queue request rejected: %s", error)
+                raise error
             now = self.clock()
             if self.repo.claim(candidate.id, doctor_id, now):
                 self.repo.add_event(
@@ -61,14 +82,19 @@ class QueueService:
                 return self.repo.get_entry(candidate.id)
             self.session.rollback()
             if self.repo.doctor_active_entry(doctor_id):
-                raise DoctorBusy(f"Doctor {doctor_id} already has a patient")
-        raise QueueEmpty("Could not claim a patient, try again")
+                error = DoctorBusy(f"Doctor {doctor_id} already has a patient")
+                logger.warning("Queue request rejected: %s", error)
+                raise error
+        error = QueueEmpty("Could not claim a patient, try again")
+        logger.warning("Queue request rejected: %s", error)
+        raise error
 
     def list_waiting(self) -> list[QueueEntry]:
-        """FR-03: return waiting entries in triage-priority FIFO order."""
+        """FR-03/FR-14: return waiting entries in effective-priority FIFO order."""
         remaining = list(self.repo.list_waiting())
         ordered: list[QueueEntry] = []
-        while (entry := pick_next(remaining)) is not None:
+        now = self.clock()
+        while (entry := pick_next(remaining, now, self.aging_minutes)) is not None:
             ordered.append(entry)
             remaining.remove(entry)
         return ordered
@@ -128,20 +154,37 @@ class QueueService:
         """Mark a called patient who did not arrive as a no-show."""
         return self._move(entry_id, Status.NO_SHOW, EventType.NO_SHOW)
 
+    def expire_called(self, now: datetime | None = None) -> int:
+        """FR-13: expire CALLED entries strictly older than the configured grace period."""
+        current_time = self.clock() if now is None else now
+        cutoff = current_time - timedelta(minutes=self.grace_minutes)
+        expired = self.repo.list_expired_called(cutoff)
+        for entry in expired:
+            self._move(entry.id, Status.NO_SHOW, EventType.NO_SHOW, now=current_time)
+        return len(expired)
+
     def cancel(self, entry_id: int):
         """Cancel an entry that is still waiting."""
         return self._move(entry_id, Status.CANCELLED, EventType.CANCELLED)
 
-    def _move(self, entry_id: int, new: Status, event: EventType):
+    def _move(
+        self, entry_id: int, new: Status, event: EventType, now: datetime | None = None
+    ):
         """Validate a lifecycle transition, append its event, and commit."""
         entry = self.repo.get_entry(entry_id)
         if entry is None:
-            raise NotFound(f"Entry {entry_id} not found")
+            error = NotFound(f"Entry {entry_id} not found")
+            logger.warning("Queue request rejected: %s", error)
+            raise error
         current = Status(entry.status)
-        assert_transition(current, new)
-        now = self.clock()
-        self.repo.set_status(entry, new, now)
-        self.repo.add_event(entry.id, event, current, new, entry.doctor_id, now)
+        try:
+            assert_transition(current, new)
+        except Exception:
+            logger.warning("Queue transition rejected: %s -> %s", current, new)
+            raise
+        occurred_at = self.clock() if now is None else now
+        self.repo.set_status(entry, new, occurred_at)
+        self.repo.add_event(entry.id, event, current, new, entry.doctor_id, occurred_at)
         self.session.commit()
         logger.info("Queue entry %s transitioned %s -> %s", entry.ticket_code, current, new)
         return entry
