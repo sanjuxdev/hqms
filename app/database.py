@@ -31,3 +31,13 @@ def init_db() -> None:
     from app import models  # noqa: F401
 
     Base.metadata.create_all(engine)
+
+
+if settings.db_url.startswith("sqlite"):
+    from sqlalchemy import event as _sa_event  # noqa: PLC0415
+
+    @_sa_event.listens_for(engine, "connect")
+    def _set_sqlite_pragmas(dbapi_conn, _rec) -> None:
+        """Enable WAL mode and cooperative busy-timeout for SQLite connections."""
+        dbapi_conn.execute("PRAGMA journal_mode=WAL")
+        dbapi_conn.execute("PRAGMA busy_timeout=10000")
