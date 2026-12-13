@@ -16,15 +16,12 @@ def list_doctors(
     service: Annotated[QueueService, Depends(get_service)],
 ) -> list[DoctorOut]:
     """List active synthetic doctors and their current queue entry."""
-    result: list[DoctorOut] = []
-    for doctor in service.repo.list_doctors():
-        active = service.repo.doctor_active_entry(doctor.id)
-        result.append(
-            DoctorOut(
-                id=doctor.id,
-                name=doctor.name,
-                is_active=doctor.is_active,
-                current_entry=EntryOut.model_validate(active) if active else None,
-            )
+    return [
+        DoctorOut(
+            id=doctor.id,
+            name=doctor.name,
+            is_active=doctor.is_active,
+            current_entry=EntryOut.model_validate(active) if active else None,
         )
-    return result
+        for doctor, active in service.doctors_with_active_entries()
+    ]

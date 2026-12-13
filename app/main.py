@@ -4,7 +4,8 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -33,7 +34,7 @@ app.include_router(doctors.router)
 
 
 @app.exception_handler(QueueError)
-async def queue_error_handler(_request, exc: QueueError) -> JSONResponse:
+async def queue_error_handler(_request: Request, exc: QueueError) -> JSONResponse:
     """Map expected queue-domain failures to stable API error responses."""
     status = {
         "NOT_FOUND": 404,
@@ -44,6 +45,23 @@ async def queue_error_handler(_request, exc: QueueError) -> JSONResponse:
     return JSONResponse(
         status_code=status,
         content={"error": {"code": exc.code, "message": str(exc)}},
+    )
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error_handler(
+    _request: Request, exc: RequestValidationError
+) -> JSONResponse:
+    """Return request validation failures in the documented error envelope."""
+    return JSONResponse(
+        status_code=422,
+        content={
+            "error": {
+                "code": "VALIDATION_ERROR",
+                "message": "Request validation failed",
+                "details": exc.errors(),
+            }
+        },
     )
 
 

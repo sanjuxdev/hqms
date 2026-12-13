@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.domain import assert_transition, format_ticket, pick_next
 from app.enums import EventType, Status, TriageLevel
 from app.errors import DoctorBusy, NotFound, QueueEmpty
+from app.models import Doctor, QueueEntry
 from app.repositories import QueueRepository
 
 logger = logging.getLogger(__name__)
@@ -61,6 +62,28 @@ class QueueService:
             if self.repo.doctor_active_entry(doctor_id):
                 raise DoctorBusy(f"Doctor {doctor_id} already has a patient")
         raise QueueEmpty("Could not claim a patient, try again")
+
+    def list_waiting(self) -> list[QueueEntry]:
+        """FR-03: return waiting entries in triage-priority FIFO order."""
+        remaining = list(self.repo.list_waiting())
+        ordered: list[QueueEntry] = []
+        while (entry := pick_next(remaining)) is not None:
+            ordered.append(entry)
+            remaining.remove(entry)
+        return ordered
+
+    def snapshot(self) -> dict[str, list[QueueEntry]]:
+        """FR-11: gather active tickets and the ten highest-priority waiters."""
+        active = self.repo.list_active_entries()
+        active.sort(key=lambda entry: (entry.doctor_id or 0, entry.id))
+        return {"now_serving": active, "next": self.list_waiting()[:10]}
+
+    def doctors_with_active_entries(self) -> list[tuple[Doctor, QueueEntry | None]]:
+        """Return each doctor together with their current called/in-service ticket."""
+        return [
+            (doctor, self.repo.doctor_active_entry(doctor.id))
+            for doctor in self.repo.list_doctors()
+        ]
 
     def start(self, entry_id: int):
         """Move a called entry into service."""

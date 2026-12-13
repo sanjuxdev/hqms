@@ -13,6 +13,8 @@ Base path `/api`. JSON in and out. Swagger at `/docs`.
 | POST | `/api/queue/{entry_id}/complete` | IN_SERVICE to COMPLETED | 200 | 404, 409 |
 | POST | `/api/queue/{entry_id}/no-show` | CALLED to NO_SHOW | 200 | 404, 409 |
 | POST | `/api/queue/{entry_id}/cancel` | WAITING to CANCELLED | 200 | 404, 409 |
+
+The `/api/queue` response contains WAITING entries in Emergency, Urgent, Routine order, with FIFO ordering inside a triage level. `/api/queue/snapshot` returns `now_serving` (active CALLED/IN_SERVICE entries) and `next` (up to ten WAITING entries in the same priority order).
 | GET | `/api/doctors` | List doctors and current entry | 200 | |
 | GET | `/api/stats/summary` | Wait/service/throughput/no-show (FR-12) | 200 | |
 | GET | `/api/stats/hourly` | Arrivals and completions per hour | 200 | |
@@ -51,3 +53,5 @@ Base path `/api`. JSON in and out. Swagger at `/docs`.
 ```
 
 Error codes: `NOT_FOUND`, `INVALID_TRANSITION`, `DOCTOR_BUSY`, `QUEUE_EMPTY`, `VALIDATION_ERROR`.
+
+Request validation errors return HTTP 422 using the same envelope: `{ "error": { "code": "VALIDATION_ERROR", "message": "Request validation failed", "details": [...] } }`. `GET /api/queue` ordering and the `/api/queue/snapshot` contents are assembled by `QueueService`; routers do not execute ORM queries.

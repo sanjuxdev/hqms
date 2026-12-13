@@ -1,0 +1,197 @@
+"""HTTP-level tests for the Phase 3 queue API."""
+
+from collections.abc import Generator
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+from app.enums import TriageLevel
+from app.main import app
+from app.repositories import QueueRepository
+
+
+@pytest.fixture
+
+def client(session: Session) -> Generator[TestClient, None, None]:
+    """Use an isolated in-memory DB and deterministic doctor IDs for each API test."""
+    repo = QueueRepository(session)
+    repo.add_doctor("Doctor 1")
+    repo.add_doctor("Doctor 2")
+    session.commit()
+
+    def override_get_db() -> Generator[Session, None, None]:
+        yield session
+
+    app.dependency_overrides[get_db] = override_get_db
+    try:
+        yield TestClient(app)
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+
+
+def _register(client: TestClient, triage: TriageLevel) -> dict[str, object]:
+    response = client.post("/api/patients", json={"triage_level": int(triage)})
+    assert response.status_code == 201
+    return response.json()
+
+
+def test_register_returns_201_with_ticket(client: TestClient) -> None:
+    """FR-01: register returns a created entry with a readable ticket."""
+    result = _register(client, TriageLevel.ROUTINE)
+    assert result["ticket_code"] == "R-001"
+
+
+def test_register_invalid_triage_422(client: TestClient) -> None:
+    """FR-01: invalid or missing triage values are rejected."""
+    invalid = client.post("/api/patients", json={"triage_level": 9})
+    missing = client.post("/api/patients", json={})
+    assert invalid.status_code == missing.status_code == 422
+    assert invalid.json()["error"]["code"] == "VALIDATION_ERROR"
+    assert "details" in missing.json()["error"]
+
+
+def test_queue_listed_in_priority_order(client: TestClient) -> None:
+    """FR-03: HTTP queue order follows emergency, urgent, routine priority."""
+    _register(client, TriageLevel.ROUTINE)
+    _register(client, TriageLevel.URGENT)
+    _register(client, TriageLevel.EMERGENCY)
+    response = client.get("/api/queue")
+    assert response.status_code == 200
+    assert [entry["ticket_code"] for entry in response.json()] == ["E-001", "U-001", "R-001"]
+
+
+def test_call_next_returns_highest_priority(client: TestClient) -> None:
+    """FR-04: HTTP call-next selects the highest-priority waiting entry."""
+    _register(client, TriageLevel.ROUTINE)
+    emergency = _register(client, TriageLevel.EMERGENCY)
+    response = client.post("/api/queue/call-next", json={"doctor_id": 1})
+    assert response.status_code == 200
+    assert response.json()["id"] == emergency["id"]
+
+
+def test_call_next_empty_404_queue_empty(client: TestClient) -> None:
+    """FR-04: an empty queue maps to the stable QUEUE_EMPTY response."""
+    response = client.post("/api/queue/call-next", json={"doctor_id": 1})
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "QUEUE_EMPTY"
+
+
+def test_call_next_unknown_doctor_404(client: TestClient) -> None:
+    """FR-04: unknown doctors map to NOT_FOUND."""
+    _register(client, TriageLevel.ROUTINE)
+    response = client.post("/api/queue/call-next", json={"doctor_id": 99})
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "NOT_FOUND"
+
+
+def test_busy_doctor_409(client: TestClient) -> None:
+    """FR-05: a busy doctor receives a conflict response."""
+    _register(client, TriageLevel.ROUTINE)
+    _register(client, TriageLevel.URGENT)
+    assert client.post("/api/queue/call-next", json={"doctor_id": 1}).status_code == 200
+    response = client.post("/api/queue/call-next", json={"doctor_id": 1})
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "DOCTOR_BUSY"
+
+
+def test_start_complete_flow(client: TestClient) -> None:
+    """FR-06: start and complete endpoints progress a called entry."""
+    entry = _register(client, TriageLevel.ROUTINE)
+    called = client.post("/api/queue/call-next", json={"doctor_id": 1}).json()
+    started = client.post(f"/api/queue/{entry['id']}/start")
+    completed = client.post(f"/api/queue/{entry['id']}/complete")
+    assert called["status"] == "CALLED"
+    assert started.status_code == completed.status_code == 200
+    assert started.json()["status"] == "IN_SERVICE"
+    assert completed.json()["status"] == "COMPLETED"
+
+
+def test_complete_waiting_entry_409(client: TestClient) -> None:
+    """FR-09: illegal lifecycle actions map to INVALID_TRANSITION."""
+    entry = _register(client, TriageLevel.ROUTINE)
+    response = client.post(f"/api/queue/{entry['id']}/complete")
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "INVALID_TRANSITION"
+
+
+def test_no_show_and_cancel_endpoints(client: TestClient) -> None:
+    """FR-07, FR-08: no-show and cancellation endpoints map valid transitions."""
+    no_show_entry = _register(client, TriageLevel.URGENT)
+    client.post("/api/queue/call-next", json={"doctor_id": 1})
+    no_show = client.post(f"/api/queue/{no_show_entry['id']}/no-show")
+    cancel_entry = _register(client, TriageLevel.ROUTINE)
+    cancelled = client.post(f"/api/queue/{cancel_entry['id']}/cancel")
+    assert no_show.status_code == cancelled.status_code == 200
+    assert no_show.json()["status"] == "NO_SHOW"
+    assert cancelled.json()["status"] == "CANCELLED"
+
+
+def test_unknown_entry_404(client: TestClient) -> None:
+    """FR-09: an unknown entry ID maps to NOT_FOUND."""
+    response = client.post("/api/queue/999/start")
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "NOT_FOUND"
+
+
+def test_error_body_shape_consistent(client: TestClient) -> None:
+    """NFR-06: domain errors have stable error code and message fields."""
+    responses = [
+        client.post("/api/queue/call-next", json={"doctor_id": 1}),
+        client.post("/api/queue/999/start"),
+    ]
+    for response in responses:
+        assert set(response.json()) == {"error"}
+        assert set(response.json()["error"]) == {"code", "message"}
+
+
+def test_response_has_no_pii_fields(client: TestClient) -> None:
+    """NFR-03: public entry responses expose only the declared anonymous schema."""
+    response = client.post("/api/patients", json={"triage_level": 3})
+    assert set(response.json()) == {
+        "id",
+        "ticket_code",
+        "triage_level",
+        "status",
+        "doctor_id",
+        "arrived_at",
+        "called_at",
+        "started_at",
+        "completed_at",
+    }
+
+
+def test_snapshot_shape(client: TestClient) -> None:
+    """FR-11: snapshot exposes active tickets and the next waiting tickets."""
+    entry = _register(client, TriageLevel.EMERGENCY)
+    called = client.post("/api/queue/call-next", json={"doctor_id": 1}).json()
+    waiting = _register(client, TriageLevel.ROUTINE)
+    response = client.get("/api/queue/snapshot")
+    assert response.status_code == 200
+    assert response.json()["now_serving"][0]["id"] == called["id"]
+    assert response.json()["next"][0]["id"] == waiting["id"]
+    assert entry["id"] == called["id"]
+
+
+def test_list_doctors_includes_current_entry(client: TestClient) -> None:
+    """FR-05: doctor listing identifies a doctor's currently called entry."""
+    _register(client, TriageLevel.ROUTINE)
+    client.post("/api/queue/call-next", json={"doctor_id": 1})
+    response = client.get("/api/doctors")
+    assert response.status_code == 200
+    assert response.json()[0]["current_entry"]["ticket_code"] == "R-001"
+
+
+@pytest.mark.parametrize(
+    ("path", "payload"),
+    [
+        ("/api/patients", {"triage_level": 3}),
+        ("/api/queue/call-next", {"doctor_id": 1}),
+    ],
+)
+def test_request_validation(client: TestClient, path: str, payload: dict[str, int]) -> None:
+    """FR-01: required request fields validate and malformed JSON is rejected."""
+    assert client.post(path, json=payload).status_code in {200, 201, 404}
+    response = client.post(path, content="{", headers={"content-type": "application/json"})
+    assert response.status_code == 422
