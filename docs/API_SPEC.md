@@ -16,11 +16,11 @@ Base path `/api`. JSON in and out. Swagger at `/docs`.
 
 The `/api/queue` response contains WAITING entries in Emergency, Urgent, Routine order, with FIFO ordering inside a triage level. `/api/queue/snapshot` returns `now_serving` (active CALLED/IN_SERVICE entries) and `next` (up to ten WAITING entries in the same priority order).
 | GET | `/api/doctors` | List doctors and current entry | 200 | |
-| GET | `/api/stats/summary` | Wait/service/throughput/no-show (FR-12) | 200 | |
-| GET | `/api/stats/hourly` | Arrivals and completions per hour | 200 | |
-| GET | `/api/events` | Recent event log (`?limit=100`) | 200 | |
-| GET | `/api/stream` | Server-Sent Events of snapshot | 200 `text/event-stream` | |
-| POST | `/api/dev/synthetic` | Generate traffic `{count, seed}` (FR-15) | 201 | 422 |
+| GET | `/api/stats/summary` | Wait, service, throughput, and no-show metrics (FR-12) | 200 | |
+| GET | `/api/stats/hourly` | Arrivals and completions grouped by hour | 200 | |
+| GET | `/api/events` | Recent event log (`?limit=100`, maximum 1000) | 200 | 422 |
+| GET | `/api/stream` | Server-Sent Events of privacy-safe ticket/doctor snapshot | 200 `text/event-stream` | |
+| POST | `/api/dev/synthetic` | Generate traffic `{count, seed}` (FR-15), only when `HQMS_DEV=1` | 201 | 404, 422 |
 
 ## Schemas
 

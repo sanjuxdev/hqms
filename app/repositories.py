@@ -46,6 +46,10 @@ class QueueRepository:
         statement = select(QueueEntry).where(QueueEntry.status == Status.WAITING.value)
         return list(self.session.scalars(statement).all())
 
+    def list_entries(self) -> list[QueueEntry]:
+        """Return queue entries for administrative analytics calculations."""
+        return list(self.session.scalars(select(QueueEntry)).all())
+
     def count_prefix_today(self, prefix: str, day: date) -> int:
         """Count ticket codes for one triage prefix and naive-UTC calendar day."""
         start = datetime.combine(day, time.min)

@@ -2,6 +2,7 @@
 
 import logging
 from datetime import datetime, timezone
+from typing import Any
 
 from sqlalchemy.orm import Session
 
@@ -84,6 +85,36 @@ class QueueService:
             (doctor, self.repo.doctor_active_entry(doctor.id))
             for doctor in self.repo.list_doctors()
         ]
+
+    def recent_events(self, limit: int = 100) -> list[dict[str, Any]]:
+        """Return the newest append-only audit events as transport-safe values."""
+        return [
+            {
+                "id": event.id,
+                "entry_id": event.entry_id,
+                "event_type": event.event_type,
+                "from_status": event.from_status,
+                "to_status": event.to_status,
+                "doctor_id": event.doctor_id,
+                "occurred_at": event.occurred_at,
+            }
+            for event in self.repo.list_events(limit)
+        ]
+
+    def stream_snapshot(self) -> dict[str, list[dict[str, Any]]]:
+        """Return a privacy-safe ticket/doctor projection for the public display."""
+        now_serving = [
+            {
+                "doctor": doctor.name,
+                "ticket": entry.ticket_code,
+            }
+            for doctor, entry in self.doctors_with_active_entries()
+            if entry is not None
+        ]
+        return {
+            "now_serving": now_serving,
+            "next": [entry.ticket_code for entry in self.list_waiting()[:10]],
+        }
 
     def start(self, entry_id: int):
         """Move a called entry into service."""

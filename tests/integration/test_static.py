@@ -12,6 +12,7 @@ def test_static_pages_return_expected_controls() -> None:
             "/kiosk.html": 'id="btn-emergency"',
             "/console.html": 'id="call-next"',
             "/display.html": 'id="now-serving"',
+            "/dashboard.html": 'id="wait-chart"',
         }
         for path, expected in expectations.items():
             response = client.get(path)

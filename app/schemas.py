@@ -44,6 +44,13 @@ class DoctorOut(BaseModel):
     current_entry: EntryOut | None
 
 
+class SyntheticCreate(BaseModel):
+    """Development-only synthetic traffic request."""
+
+    count: int = Field(ge=0, le=5000)
+    seed: int = 42
+
+
 class SnapshotOut(BaseModel):
     """Now-serving entries and next waiting entries."""
 

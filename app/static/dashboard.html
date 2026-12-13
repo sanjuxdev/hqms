@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HQMS · Analytics</title>
+  <link rel="stylesheet" href="/static/css/app.css">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" defer></script>
+</head>
+<body>
+  <main class="page dashboard">
+    <header>
+      <p class="eyebrow">Hospital Queue Management</p>
+      <h1>Queue analytics</h1>
+      <p>Operational metrics are calculated from anonymized queue lifecycle timestamps.</p>
+    </header>
+    <div class="actions">
+      <button id="refresh">Refresh analytics</button>
+      <button id="generate-demo">Generate demo data</button>
+    </div>
+    <p id="dashboard-status" class="banner" role="status" aria-live="polite"></p>
+    <section class="kpis" aria-label="Key performance indicators">
+      <article class="kpi"><h2>Throughput</h2><p><strong id="throughput">—</strong> completed/hour</p></article>
+      <article class="kpi"><h2>No-show rate</h2><p><strong id="no-show">—</strong></p></article>
+      <article class="kpi"><h2>Visits</h2><p><strong id="total">—</strong></p></article>
+    </section>
+    <section class="chart-grid">
+      <article class="chart-card"><h2>Wait by triage</h2><canvas id="wait-chart" aria-label="Mean and p90 wait by triage"></canvas></article>
+      <article class="chart-card"><h2>Hourly arrivals and completions</h2><canvas id="hourly-chart" aria-label="Arrivals and completions per hour"></canvas></article>
+    </section>
+    <p id="dashboard-error" class="banner error" role="alert" hidden></p>
+  </main>
+  <script src="/static/js/common.js"></script>
+  <script>
+    "use strict";
+    let waitChart;
+    let hourlyChart;
+    const status = document.getElementById("dashboard-status");
+
+    function chartConstructor() {
+      if (typeof Chart === "undefined") {
+        throw new Error("Chart.js did not load. Check the network connection and refresh.");
+      }
+      return Chart;
+    }
+
+    async function refreshDashboard() {
+      const error = document.getElementById("dashboard-error");
+      try {
+        const [metrics, hours] = await Promise.all([
+          api("/stats/summary"),
+          api("/stats/hourly"),
+        ]);
+        const ChartLibrary = chartConstructor();
+        document.getElementById("throughput").textContent = metrics.throughput_per_hour.toFixed(2);
+        document.getElementById("no-show").textContent = `${(metrics.no_show_rate * 100).toFixed(1)}%`;
+        document.getElementById("total").textContent = String(metrics.total_entries);
+        const levels = ["EMERGENCY", "URGENT", "ROUTINE"];
+        if (waitChart) waitChart.destroy();
+        waitChart = new ChartLibrary(document.getElementById("wait-chart"), {
+          type: "bar",
+          data: {
+            labels: levels,
+            datasets: [
+              { label: "Mean wait (min)", data: levels.map((name) => metrics.by_triage[name].wait_mean_min), backgroundColor: "#315db5" },
+              { label: "P90 wait (min)", data: levels.map((name) => metrics.by_triage[name].wait_p90_min), backgroundColor: "#f79009" },
+            ],
+          },
+          options: { responsive: true, scales: { y: { beginAtZero: true, title: { display: true, text: "Minutes" } } } },
+        });
+        if (hourlyChart) hourlyChart.destroy();
+        hourlyChart = new ChartLibrary(document.getElementById("hourly-chart"), {
+          type: "line",
+          data: {
+            labels: hours.map((item) => new Date(item.hour).toLocaleString()),
+            datasets: [
+              { label: "Arrivals", data: hours.map((item) => item.arrivals), borderColor: "#315db5", tension: 0.2 },
+              { label: "Completions", data: hours.map((item) => item.completions), borderColor: "#039855", tension: 0.2 },
+            ],
+          },
+          options: { responsive: true, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } },
+        });
+        error.hidden = true;
+        status.textContent = "Analytics updated.";
+      } catch (failure) {
+        error.textContent = failure.message || "Analytics could not be loaded.";
+        error.hidden = false;
+      }
+    }
+
+    document.getElementById("refresh").addEventListener("click", refreshDashboard);
+    document.getElementById("generate-demo").addEventListener("click", async () => {
+      try {
+        const result = await api("/dev/synthetic", {
+          method: "POST",
+          body: JSON.stringify({ count: 300, seed: 42 }),
+        });
+        status.textContent = `Generated ${result.created} synthetic entries.`;
+        await refreshDashboard();
+      } catch (failure) {
+        document.getElementById("dashboard-error").textContent = failure.message || "Demo data generation is disabled.";
+        document.getElementById("dashboard-error").hidden = false;
+      }
+    });
+    window.addEventListener("load", refreshDashboard);
+  </script>
+</body>
+</html>

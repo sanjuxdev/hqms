@@ -21,30 +21,57 @@
   </main>
   <script src="/static/js/common.js"></script>
   <script>
+    "use strict";
+    let pollTimer;
+
+    function renderSnapshot(snapshot) {
+      const serving = document.getElementById("now-serving");
+      const next = document.getElementById("next-up");
+      serving.replaceChildren();
+      next.replaceChildren();
+      for (const item of snapshot.now_serving) {
+        const row = document.createElement("li");
+        row.textContent = `${item.doctor} · ${item.ticket}`;
+        serving.append(row);
+      }
+      for (const ticket of snapshot.next) {
+        const row = document.createElement("li");
+        row.textContent = ticket;
+        next.append(row);
+      }
+      document.getElementById("display-error").hidden = true;
+    }
+
     async function fetchSnapshot() {
       try {
-        const snapshot = await api("/queue/snapshot");
-        const serving = document.getElementById("now-serving");
-        const next = document.getElementById("next-up");
-        serving.replaceChildren();
-        next.replaceChildren();
-        for (const item of snapshot.now_serving) {
-          const row = document.createElement("li");
-          row.textContent = `${item.ticket_code} · ${item.status}`;
-          serving.append(row);
-        }
-        for (const item of snapshot.next) {
-          const row = document.createElement("li");
-          row.textContent = item.ticket_code;
-          next.append(row);
-        }
-        document.getElementById("display-error").hidden = true;
+        renderSnapshot(await api("/queue/snapshot"));
       } catch (_error) {
         document.getElementById("display-error").hidden = false;
       }
     }
-    fetchSnapshot();
-    window.setInterval(fetchSnapshot, 2000);
+
+    function startPolling() {
+      if (pollTimer) return;
+      fetchSnapshot();
+      pollTimer = window.setInterval(fetchSnapshot, 2000);
+    }
+
+    if ("EventSource" in window) {
+      const events = new EventSource("/api/stream");
+      events.onmessage = (event) => {
+        try {
+          renderSnapshot(JSON.parse(event.data));
+        } catch (_error) {
+          document.getElementById("display-error").hidden = false;
+        }
+      };
+      events.onerror = () => {
+        events.close();
+        startPolling();
+      };
+    } else {
+      startPolling();
+    }
   </script>
 </body>
 </html>
