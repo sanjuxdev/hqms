@@ -22,7 +22,7 @@ erDiagram
     QUEUE_ENTRY {
         int id PK
         string patient_id FK
-        string ticket_code UK
+        string ticket_code UK "within arrival_day"
         int triage_level
         string status
         int doctor_id FK "nullable"
