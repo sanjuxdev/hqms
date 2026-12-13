@@ -30,3 +30,11 @@ You are helping build the Hospital Queue Management System. Follow these rules o
 - [ ] `ruff check .` clean
 - [ ] `pytest -q` green
 - [ ] Docs updated if contracts changed
+
+## Upgrade phases
+- Keep all existing architecture, privacy and style rules.
+- One upgrade phase at a time. Stop after its GATE and show the real command output.
+- Never claim a test, screenshot or manual check you did not actually run.
+- Never delete or weaken an existing test to make it pass. If one must change, explain why and wait for user approval.
+- Never write secrets into tracked files, logs or test output.
+- Never run `git commit`, `git push`, `git tag`, `merge` or `reset` yourself. After a GATE passes, show the exact git commands (`git status`, `git add` with named files, `git commit` with a message) and wait for the user to run them. Show the push command separately.
