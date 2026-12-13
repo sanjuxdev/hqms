@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HQMS · Waiting room</title>
+  <link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body class="display-page">
+  <main class="page display">
+    <header><p class="eyebrow">Hospital Queue Management</p><h1>Waiting room</h1></header>
+    <section>
+      <h2>Now serving</h2>
+      <ul id="now-serving" class="ticket-list" aria-live="polite"></ul>
+    </section>
+    <section>
+      <h2>Next up</h2>
+      <ol id="next-up" class="ticket-list"></ol>
+    </section>
+    <p id="display-error" class="banner error" role="status" hidden>Queue display temporarily unavailable.</p>
+  </main>
+  <script src="/static/js/common.js"></script>
+  <script>
+    async function fetchSnapshot() {
+      try {
+        const snapshot = await api("/queue/snapshot");
+        const serving = document.getElementById("now-serving");
+        const next = document.getElementById("next-up");
+        serving.replaceChildren();
+        next.replaceChildren();
+        for (const item of snapshot.now_serving) {
+          const row = document.createElement("li");
+          row.textContent = `${item.ticket_code} · ${item.status}`;
+          serving.append(row);
+        }
+        for (const item of snapshot.next) {
+          const row = document.createElement("li");
+          row.textContent = item.ticket_code;
+          next.append(row);
+        }
+        document.getElementById("display-error").hidden = true;
+      } catch (_error) {
+        document.getElementById("display-error").hidden = false;
+      }
+    }
+    fetchSnapshot();
+    window.setInterval(fetchSnapshot, 2000);
+  </script>
+</body>
+</html>

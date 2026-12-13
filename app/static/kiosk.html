@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HQMS · Reception kiosk</title>
+  <link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body>
+  <main class="page kiosk">
+    <header><p class="eyebrow">Hospital Queue Management</p><h1>Check in</h1><p>Select the triage level provided by reception.</p></header>
+    <section class="triage-buttons" aria-label="Triage level">
+      <button id="btn-emergency" class="triage emergency" type="button">Emergency</button>
+      <button id="btn-urgent" class="triage urgent" type="button">Urgent</button>
+      <button id="btn-routine" class="triage routine" type="button">Routine</button>
+    </section>
+    <p id="error-banner" class="banner error" role="alert" hidden></p>
+    <section id="ticket-result" class="ticket-result" aria-live="polite" hidden>
+      <p>Your ticket</p><strong id="ticket-code"></strong><span>Please wait for your ticket to be called.</span>
+    </section>
+  </main>
+  <script src="/static/js/common.js"></script>
+  <script>
+    const buttons = [
+      ["btn-emergency", 1], ["btn-urgent", 2], ["btn-routine", 3],
+    ];
+    for (const [id, triage] of buttons) {
+      document.getElementById(id).addEventListener("click", async (event) => {
+        const button = event.currentTarget;
+        button.disabled = true;
+        clearError("error-banner");
+        try {
+          const entry = await api("/patients", {
+            method: "POST", body: JSON.stringify({ triage_level: triage }),
+          });
+          document.getElementById("ticket-code").textContent = entry.ticket_code;
+          document.getElementById("ticket-result").hidden = false;
+          window.setTimeout(() => { document.getElementById("ticket-result").hidden = true; }, 5000);
+        } catch (error) {
+          showError("error-banner", error.message || "Unable to register. Please try again.");
+        } finally {
+          button.disabled = false;
+        }
+      });
+    }
+  </script>
+</body>
+</html>

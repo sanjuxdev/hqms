@@ -1,0 +1,29 @@
+"""HTTP checks for the no-build reception and queue display pages."""
+
+from fastapi.testclient import TestClient
+
+from app.main import app
+
+
+def test_static_pages_return_expected_controls() -> None:
+    """NFR-05: kiosk, console, and public display pages expose their controls."""
+    with TestClient(app) as client:
+        expectations = {
+            "/kiosk.html": 'id="btn-emergency"',
+            "/console.html": 'id="call-next"',
+            "/display.html": 'id="now-serving"',
+        }
+        for path, expected in expectations.items():
+            response = client.get(path)
+            assert response.status_code == 200
+            assert expected in response.text
+
+
+def test_static_assets_are_served() -> None:
+    """NFR-06: shared stylesheet and JavaScript are served from static paths."""
+    with TestClient(app) as client:
+        css = client.get("/static/css/app.css")
+        js = client.get("/static/js/common.js")
+    assert css.status_code == js.status_code == 200
+    assert "box-sizing" in css.text
+    assert "async function api" in js.text

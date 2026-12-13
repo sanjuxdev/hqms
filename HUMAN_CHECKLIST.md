@@ -8,7 +8,7 @@ Items requiring access or interaction not available in this run. Complete these 
 
 ## Phases 3-7
 - [ ] Phase 3: perform the Swagger register/call/start/complete pass and save screenshots.
-- [ ] Phase 4: complete and sign UAT U1-U9 in `docs/UAT.md`; capture kiosk, console, and display screenshots.
+- [ ] Phase 4: complete and sign the browser portions of U1-U9 in `docs/UAT.md` (especially U8/U9 and two-window update timing); capture kiosk, console, and display screenshots.
 - [ ] Phase 5: open the display in two browser windows and verify live updates; inspect the seeded dashboard charts.
 - [ ] Phase 7: perform a fresh-clone run using only README instructions; repeat/sign final UAT; rehearse the demo once end-to-end without edits.
 - [ ] Verify and sign all facts/references in the portfolio, especially the failure case study; preserve `[VERIFY]` markers until confirmed.

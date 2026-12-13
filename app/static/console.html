@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HQMS · Doctor console</title>
+  <link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body>
+  <main class="page">
+    <header><p class="eyebrow">Hospital Queue Management</p><h1>Doctor console</h1><p>Call and manage the next patient.</p></header>
+    <label for="doctor-select">Doctor</label>
+    <select id="doctor-select"></select>
+    <section class="current-card" aria-live="polite">
+      <p>Current ticket</p><strong id="current-ticket">—</strong>
+      <p><span id="waiting-count">0</span> waiting</p>
+    </section>
+    <p id="console-error" class="banner error" role="alert" hidden></p>
+    <p id="console-message" class="banner success" role="status" hidden></p>
+    <section class="actions">
+      <button id="call-next" type="button">Call next</button>
+      <button id="start" type="button" disabled>Start</button>
+      <button id="complete" type="button" disabled>Complete</button>
+      <button id="no-show" type="button" disabled>No-show</button>
+    </section>
+  </main>
+  <script src="/static/js/common.js"></script>
+  <script>
+    let currentEntry = null;
+    const select = document.getElementById("doctor-select");
+    const buttons = ["call-next", "start", "complete", "no-show"].map((id) => document.getElementById(id));
+
+    async function refresh() {
+      const [doctors, waiting] = await Promise.all([api("/doctors"), api("/queue")]);
+      const selected = Number(select.value);
+      select.replaceChildren();
+      for (const doctor of doctors) {
+        const option = document.createElement("option");
+        option.value = String(doctor.id);
+        option.textContent = doctor.name;
+        select.append(option);
+      }
+      if (doctors.some((doctor) => doctor.id === selected)) select.value = String(selected);
+      const doctor = doctors.find((item) => item.id === Number(select.value));
+      currentEntry = doctor ? doctor.current_entry : null;
+      document.getElementById("current-ticket").textContent = currentEntry ? currentEntry.ticket_code : "—";
+      document.getElementById("waiting-count").textContent = String(waiting.length);
+      document.getElementById("call-next").disabled = Boolean(currentEntry) || waiting.length === 0;
+      document.getElementById("start").disabled = !currentEntry || currentEntry.status !== "CALLED";
+      document.getElementById("complete").disabled = !currentEntry || currentEntry.status !== "IN_SERVICE";
+      document.getElementById("no-show").disabled = !currentEntry || currentEntry.status !== "CALLED";
+    }
+
+    async function action(button, callback) {
+      button.disabled = true;
+      clearError("console-error");
+      document.getElementById("console-message").hidden = true;
+      try {
+        await callback();
+        await refresh();
+      } catch (error) {
+        const friendly = error.code === "QUEUE_EMPTY" ? "No patients waiting." :
+          error.code === "DOCTOR_BUSY" ? "Finish the current patient first." : error.message;
+        showError("console-error", friendly || "The action could not be completed.");
+      } finally {
+        await refresh();
+      }
+    }
+
+    document.getElementById("call-next").addEventListener("click", (event) => action(event.currentTarget, async () => {
+      await api("/queue/call-next", { method: "POST", body: JSON.stringify({ doctor_id: Number(select.value) }) });
+    }));
+    document.getElementById("start").addEventListener("click", (event) => action(event.currentTarget, async () => {
+      await api(`/queue/${currentEntry.id}/start`, { method: "POST" });
+    }));
+    document.getElementById("complete").addEventListener("click", (event) => action(event.currentTarget, async () => {
+      await api(`/queue/${currentEntry.id}/complete`, { method: "POST" });
+    }));
+    document.getElementById("no-show").addEventListener("click", (event) => action(event.currentTarget, async () => {
+      await api(`/queue/${currentEntry.id}/no-show`, { method: "POST" });
+    }));
+    select.addEventListener("change", refresh);
+    refresh().catch((error) => showError("console-error", error.message || "Unable to load queue."));
+    window.setInterval(() => refresh().catch(() => {}), 2000);
+  </script>
+</body>
+</html>

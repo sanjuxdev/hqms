@@ -6,7 +6,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.api import doctors, patients, queue
@@ -74,3 +74,18 @@ def health() -> dict[str, str]:
 static_dir = Path(__file__).resolve().parent / "static"
 if static_dir.exists():
     app.mount("/static", StaticFiles(directory=static_dir), name="static")
+
+    @app.get("/kiosk.html", include_in_schema=False)
+    def kiosk_page() -> FileResponse:
+        """Serve the reception kiosk page."""
+        return FileResponse(static_dir / "kiosk.html")
+
+    @app.get("/console.html", include_in_schema=False)
+    def console_page() -> FileResponse:
+        """Serve the doctor console page."""
+        return FileResponse(static_dir / "console.html")
+
+    @app.get("/display.html", include_in_schema=False)
+    def display_page() -> FileResponse:
+        """Serve the public waiting-room display."""
+        return FileResponse(static_dir / "display.html")
