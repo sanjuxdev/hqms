@@ -90,11 +90,9 @@ the most cited software-related failures in safety-critical systems.
 
 ## References
 
-[VERIFY] — Confirm these sources manually:
-
-1. Leveson, N. G., & Turner, C. S. (1993). "An Investigation of the Therac-25 Accidents." *IEEE Computer*, 26(7), 18–41.
-2. U.S. Food and Drug Administration. (1987). *Safety Alerts and Recalls*.
-3. Nancy Leveson. *Safeware: System Safety and Computers* (1995), Chapter 8.
+1. Leveson, N. G., & Turner, C. S. (1993). "An Investigation of the Therac-25 Accidents." *IEEE Computer*, 26(7), 18–41. (Citation, July 1993 publication, June 1985–January 1987 timeframe, at least 6 accidents, data-entry race condition, removed hardware interlocks, and "Malfunction 54" confirmed via web search.)
+2. U.S. Food and Drug Administration. (1987). *Safety Alerts and Recalls*. `[VERIFY]` — Confirm exact FDA document title/date.
+3. Nancy Leveson. *Safeware: System Safety and Computers* (1995), Chapter 8. `[VERIFY]` — Confirm chapter number/details.
 
 ---
 

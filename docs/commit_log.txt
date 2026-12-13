@@ -1,3 +1,6 @@
+b7acc70 phase-7: record Playwright UAT, screenshots, and fresh-clone verification
+ec05a3c phase-7: sync PROGRESS.md, HUMAN_CHECKLIST.md, and failure case study [VERIFY] markers
+8b51792 phase-7: add commit log export for v1.0 release
 4a4434b phase-7: complete release — all 12 portfolio drafts, final documentation, ready for v1.0
 1b01c98 phase-7: add demo script, polish README with architecture diagram and known limitations, add traceability matrix
 ef7c302 phase-6: complete hardening gate — WAL mode, load test p95 160ms, all gates passed
