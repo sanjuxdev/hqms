@@ -2,8 +2,10 @@
 
 ## Summary
 
-The Therac-25 radiation therapy machine (1985–1987) delivered at least six massive
-radiation overdoses, causing severe injuries and three deaths. It remains one of
+> `[VERIFY]` All Therac-25 historical facts, dates, locations, and casualty counts below are unverified draft summaries and must be confirmed against primary sources (Leveson & Turner 1993; FDA 1987) before final submission.
+
+The Therac-25 radiation therapy machine (1985–1987) `[VERIFY]` delivered at least six massive
+radiation overdoses, causing severe injuries and three deaths `[VERIFY]`. It remains one of
 the most cited software-related failures in safety-critical systems.
 
 ---
