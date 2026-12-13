@@ -4,6 +4,7 @@ import logging
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -45,7 +46,7 @@ class QueueService:
         now = self.clock()
         patient = self.repo.add_patient(int(triage), now)
         prefix = format_ticket(triage, 0)[0]
-        seq = self.repo.count_prefix_today(prefix, now.date()) + 1
+        seq = self.repo.next_ticket_number(prefix, now.date())
         entry = self.repo.add_entry(patient.id, format_ticket(triage, seq), int(triage), now)
         self.repo.add_event(entry.id, EventType.ARRIVED, None, Status.WAITING, None, now)
         self.session.commit()
@@ -73,13 +74,32 @@ class QueueService:
                 logger.warning("Queue request rejected: %s", error)
                 raise error
             now = self.clock()
-            if self.repo.claim(candidate.id, doctor_id, now):
-                self.repo.add_event(
-                    candidate.id, EventType.CALLED, Status.WAITING, Status.CALLED, doctor_id, now
-                )
-                self.session.commit()
-                logger.info("Queue entry %s called by doctor %s", candidate.ticket_code, doctor_id)
-                return self.repo.get_entry(candidate.id)
+            try:
+                claimed = self.repo.claim(candidate.id, doctor_id, now)
+                if claimed:
+                    self.repo.add_event(
+                        candidate.id,
+                        EventType.CALLED,
+                        Status.WAITING,
+                        Status.CALLED,
+                        doctor_id,
+                        now,
+                    )
+                    self.session.commit()
+                    logger.info(
+                        "Queue entry %s called by doctor %s", candidate.ticket_code, doctor_id
+                    )
+                    return self.repo.get_entry(candidate.id)
+            except IntegrityError as exc:
+                self.session.rollback()
+                if (
+                    self.repo.doctor_active_entry(doctor_id) is not None
+                    or "uq_active_doctor_entry" in str(exc)
+                ):
+                    error = DoctorBusy(f"Doctor {doctor_id} already has a patient")
+                    logger.warning("Queue request rejected: %s", error)
+                    raise error from exc
+                raise
             self.session.rollback()
             if self.repo.doctor_active_entry(doctor_id):
                 error = DoctorBusy(f"Doctor {doctor_id} already has a patient")

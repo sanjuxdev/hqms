@@ -5,6 +5,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Query
 
 from app.api.dependencies import get_analytics_service, get_service
+from app.schemas import EventOut, HourlyStatOut
 from app.services.analytics_service import AnalyticsService
 from app.services.queue_service import QueueService
 
@@ -19,7 +20,7 @@ def stats_summary(
     return service.summary()
 
 
-@router.get("/stats/hourly")
+@router.get("/stats/hourly", response_model=list[HourlyStatOut])
 def stats_hourly(
     service: Annotated[AnalyticsService, Depends(get_analytics_service)],
 ) -> list[dict[str, Any]]:
@@ -27,7 +28,7 @@ def stats_hourly(
     return service.hourly()
 
 
-@router.get("/events")
+@router.get("/events", response_model=list[EventOut])
 def recent_events(
     service: Annotated[QueueService, Depends(get_service)],
     limit: int = Query(default=100, ge=0, le=1000),

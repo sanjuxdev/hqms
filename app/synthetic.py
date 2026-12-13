@@ -6,8 +6,8 @@ from datetime import datetime, timedelta
 
 from sqlalchemy.orm import Session
 
-from app.enums import Status, TriageLevel
-from app.errors import QueueEmpty
+from app.domain import pick_next
+from app.enums import EventType, Status, TriageLevel
 from app.models import QueueEntry
 from app.repositories import QueueRepository
 from app.services.queue_service import QueueService
@@ -35,19 +35,27 @@ def generate(
         return []
 
     rng = random.Random(seed)
-    now = [clock()]
+    end_time = clock()
+    now = [end_time - timedelta(minutes=21 * count)]
     service = QueueService(session, clock=lambda: now[0])
     repo = QueueRepository(session)
-    configured = repo.list_doctors()
-    while len(configured) < doctors:
-        configured.append(repo.add_doctor(f"Demo Doctor {len(configured) + 1}"))
+    free_doctors = [
+        doctor
+        for doctor in repo.list_doctors()
+        if doctor.is_active and repo.doctor_active_entry(doctor.id) is None
+    ]
+    total_doctors = len(repo.list_doctors())
+    while len(free_doctors) < doctors:
+        total_doctors += 1
+        free_doctors.append(repo.add_doctor(f"Demo Doctor {total_doctors}"))
     session.commit()
-    doctor_ids = [doctor.id for doctor in configured[:doctors]]
+    doctor_ids = [doctor.id for doctor in free_doctors[:doctors]]
     busy_until: dict[int, tuple[datetime, int]] = {}
+    own_waiting: list[QueueEntry] = []
     entries: list[QueueEntry] = []
 
     def progress_to(moment: datetime) -> None:
-        """Finish due visits and assign available doctors at the current time."""
+        """Finish due visits and assign available doctors to synthetic waiters."""
         now[0] = moment
         for doctor_id, (finish_at, entry_id) in list(busy_until.items()):
             if finish_at <= moment:
@@ -55,16 +63,28 @@ def generate(
                 del busy_until[doctor_id]
         for doctor_id in doctor_ids:
             while doctor_id not in busy_until:
-                try:
-                    entry = service.call_next(doctor_id)
-                except QueueEmpty:
+                candidate = pick_next(own_waiting, now[0], service.aging_minutes)
+                if candidate is None:
                     break
+                own_waiting.remove(candidate)
+                if not repo.claim(candidate.id, doctor_id, now[0]):
+                    session.rollback()
+                    break
+                repo.add_event(
+                    candidate.id,
+                    EventType.CALLED,
+                    Status.WAITING,
+                    Status.CALLED,
+                    doctor_id,
+                    now[0],
+                )
+                session.commit()
                 if rng.random() < 0.05:
-                    service.no_show(entry.id)
+                    service.no_show(candidate.id)
                     continue
-                service.start(entry.id)
+                service.start(candidate.id)
                 duration = rng.randint(5, 20)
-                busy_until[doctor_id] = (moment + timedelta(minutes=duration), entry.id)
+                busy_until[doctor_id] = (moment + timedelta(minutes=duration), candidate.id)
 
     for _index in range(count):
         progress_to(now[0])
@@ -74,7 +94,9 @@ def generate(
             weights=[weight for _level, weight in TRIAGE_WEIGHTS],
             k=1,
         )[0]
-        entries.append(service.register(triage))
+        entry = service.register(triage)
+        own_waiting.append(entry)
+        entries.append(entry)
 
     while busy_until:
         next_finish = min(finish_at for finish_at, _entry_id in busy_until.values())

@@ -40,6 +40,11 @@ erDiagram
         int doctor_id FK "nullable"
         datetime occurred_at
     }
+    TICKET_COUNTER {
+        string prefix PK
+        date day PK
+        int last_value
+    }
 ```
 
 ## Enumerations
@@ -67,9 +72,13 @@ Anything not drawn is illegal and raises `InvalidTransition` (FR-09).
 ## Constraints
 - `queue_entries.ticket_code` is unique within its `arrival_day`; FR-02 defines a daily sequence that restarts on a new naive-UTC day. SQLite enforces this with the persisted generated `arrival_day` and composite unique constraint on `(ticket_code, arrival_day)`.
 - `queue_entries.status` limited to enum values (CHECK constraint).
-- A doctor has at most one entry in CALLED or IN_SERVICE (enforced in service; add a partial unique index in PostgreSQL).
+- `patients.triage_level` and `queue_entries.triage_level` limited to `1..3` (`BETWEEN 1 AND 3` CHECK constraints).
+- A doctor has at most one entry in `CALLED` or `IN_SERVICE`, enforced in service and at the database level via the partial unique index `uq_active_doctor_entry` on `queue_entries(doctor_id) WHERE status IN ('CALLED', 'IN_SERVICE')` (SQLite and PostgreSQL).
+- `ticket_counters` (`prefix`, `day`, `last_value`) provides atomic per-day ticket sequencing via `INSERT ... ON CONFLICT DO UPDATE ... RETURNING`.
 - `queue_events` has no UPDATE/DELETE code path.
-- Index on `(status, triage_level, arrived_at)` for the "next patient" query.
+- Indexes: `ix_entry_next` on `(status, triage_level, arrived_at)`, `ix_entry_arrived_at` on `(arrived_at)`, `ix_entry_patient_id` on `(patient_id)`, `ix_event_entry_id` on `(entry_id)`, and `ix_event_occurred_at` on `(occurred_at)`.
+- SQLite connections enable `PRAGMA foreign_keys=ON` alongside WAL mode and `busy_timeout=10000`.
+- Alembic manages PostgreSQL schema migrations (`alembic/`), while `Base.metadata.create_all` remains for SQLite, tests, and simulations.
 
 ## Implemented schema notes
 

@@ -3,10 +3,12 @@
 from datetime import date, datetime, time, timedelta
 
 from sqlalchemy import select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
 from app.enums import EventType, Status
-from app.models import Doctor, Patient, QueueEntry, QueueEvent
+from app.models import Doctor, Patient, QueueEntry, QueueEvent, TicketCounter
 
 
 class QueueRepository:
@@ -68,6 +70,21 @@ class QueueRepository:
             QueueEntry.arrived_at < end,
         )
         return len(self.session.scalars(statement).all())
+
+    def next_ticket_number(self, prefix: str, day: date) -> int:
+        """Atomically increment and return the daily ticket sequence for a prefix."""
+        dialect = self.session.get_bind().dialect.name
+        insert_fn = pg_insert if dialect == "postgresql" else sqlite_insert
+        stmt = (
+            insert_fn(TicketCounter)
+            .values(prefix=prefix, day=day, last_value=1)
+            .on_conflict_do_update(
+                index_elements=["prefix", "day"],
+                set_={"last_value": TicketCounter.last_value + 1},
+            )
+            .returning(TicketCounter.last_value)
+        )
+        return int(self.session.execute(stmt).scalar_one())
 
     def add_event(
         self,

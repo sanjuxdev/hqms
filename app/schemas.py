@@ -1,10 +1,24 @@
 """Pydantic request and response schemas for the public API."""
 
-from datetime import datetime
+from datetime import datetime, timezone
+from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, field_validator
 
 from app.enums import TriageLevel
+
+
+def _serialize_utc(value: datetime) -> str:
+    """Serialize naive UTC datetimes with a trailing Z for browser parsing."""
+    if value.tzinfo is None:
+        return f"{value.isoformat()}Z"
+    return value.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+UTCDatetime = Annotated[
+    datetime,
+    PlainSerializer(_serialize_utc, return_type=str, when_used="json"),
+]
 
 
 class PatientCreate(BaseModel):
@@ -33,10 +47,10 @@ class EntryOut(BaseModel):
     triage_level: int
     status: str
     doctor_id: int | None
-    arrived_at: datetime
-    called_at: datetime | None
-    started_at: datetime | None
-    completed_at: datetime | None
+    arrived_at: UTCDatetime
+    called_at: UTCDatetime | None
+    started_at: UTCDatetime | None
+    completed_at: UTCDatetime | None
 
 
 class DoctorOut(BaseModel):
@@ -62,3 +76,29 @@ class SnapshotOut(BaseModel):
 
     now_serving: list[EntryOut]
     next: list[EntryOut]
+
+
+class EventOut(BaseModel):
+    """Append-only audit event response with UTC Z timestamp."""
+
+    id: int
+    entry_id: int
+    event_type: str
+    from_status: str | None
+    to_status: str
+    doctor_id: int | None
+    occurred_at: UTCDatetime
+
+
+class HourlyStatOut(BaseModel):
+    """Hourly arrival and completion counts with UTC Z hour bucket."""
+
+    hour: str
+    arrivals: int
+    completions: int
+
+    @field_validator("hour")
+    @classmethod
+    def _ensure_utc_z(cls, value: str) -> str:
+        """Append trailing Z to naive-UTC ISO hour strings."""
+        return value if value.endswith("Z") else f"{value}Z"
