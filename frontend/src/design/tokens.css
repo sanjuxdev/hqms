@@ -1,0 +1,94 @@
+/*
+ * HQMS design tokens.
+ *
+ * Theme-independent scales only. Colours live in themes.css; the current
+ * editorial clinic theme is the light "admin" surface.
+ */
+
+:root {
+  --font-sans: "Inter Variable", "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-serif: "Instrument Serif", "Playfair Display", "Iowan Old Style", Georgia, "Times New Roman", serif;
+  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo,
+    monospace;
+
+  --text-2xs: 0.6875rem;
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-base: 0.875rem;
+  --text-md: 1rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.375rem;
+  --text-2xl: 1.75rem;
+  --text-3xl: 2.25rem;
+  --text-4xl: 3rem;
+  --text-display: clamp(2.75rem, 6vw, 5rem);
+
+  --leading-tight: 1.15;
+  --leading-snug: 1.3;
+  --leading-normal: 1.55;
+
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+  --weight-black: 800;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+
+  --radius-xs: 4px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 18px;
+  --radius-xl: 26px;
+  --radius-pill: 999px;
+
+  --shadow-sm: 0 1px 2px rgb(2 6 23 / 0.18);
+  --shadow-md: 0 10px 30px -12px rgb(2 6 23 / 0.45);
+  --shadow-lg: 0 24px 60px -24px rgb(2 6 23 / 0.6);
+  --shadow-glow: 0 0 24px rgb(34 211 238 / 0.28);
+
+  --motion-fast: 120ms;
+  --motion-base: 200ms;
+  --motion-slow: 320ms;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+
+  --z-base: 1;
+  --z-sticky: 20;
+  --z-drawer: 40;
+  --z-modal: 50;
+  --z-toast: 60;
+
+  --sidebar-width: 248px;
+  --topbar-height: 64px;
+
+  /* Triage palette is reserved for triage only. Never used as an accent. */
+  --triage-emergency: #ef4444;
+  --triage-emergency-soft: rgb(239 68 68 / 0.15);
+  --triage-emergency-border: rgb(239 68 68 / 0.55);
+  --triage-urgent: #f59e0b;
+  --triage-urgent-soft: rgb(245 158 11 / 0.15);
+  --triage-urgent-border: rgb(245 158 11 / 0.55);
+  --triage-routine: #22c55e;
+  --triage-routine-soft: rgb(34 197 94 / 0.15);
+  --triage-routine-border: rgb(34 197 94 / 0.55);
+
+  --status-waiting: #38bdf8;
+  --status-called: #a78bfa;
+  --status-serving: #22d3ee;
+  --status-completed: #22c55e;
+  --status-noshow: #f59e0b;
+  --status-cancelled: #94a3b8;
+  --danger: #f87171;
+  --warning: #fbbf24;
+  --success: #34d399;
+}

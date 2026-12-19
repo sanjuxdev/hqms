@@ -1,7 +1,7 @@
 """Deterministic synthetic queue traffic for demos and automated tests."""
 
 import random
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import datetime, timedelta
 
 from sqlalchemy.orm import Session
@@ -17,6 +17,19 @@ TRIAGE_WEIGHTS = (
     (TriageLevel.URGENT, 0.35),
     (TriageLevel.ROUTINE, 0.55),
 )
+DEFAULT_SERVICE_MIN_RANGE = (5, 20)
+
+
+def sample_triage(
+    rng: random.Random,
+    weights: Sequence[tuple[TriageLevel, float]] = TRIAGE_WEIGHTS,
+) -> TriageLevel:
+    """Sample one triage level using the provided weighted distribution."""
+    return rng.choices(
+        [level for level, _weight in weights],
+        weights=[weight for _level, weight in weights],
+        k=1,
+    )[0]
 
 
 def generate(
@@ -83,17 +96,13 @@ def generate(
                     service.no_show(candidate.id)
                     continue
                 service.start(candidate.id)
-                duration = rng.randint(5, 20)
+                duration = rng.randint(*DEFAULT_SERVICE_MIN_RANGE)
                 busy_until[doctor_id] = (moment + timedelta(minutes=duration), candidate.id)
 
     for _index in range(count):
         progress_to(now[0])
         now[0] += timedelta(minutes=1)
-        triage = rng.choices(
-            [level for level, _weight in TRIAGE_WEIGHTS],
-            weights=[weight for _level, weight in TRIAGE_WEIGHTS],
-            k=1,
-        )[0]
+        triage = sample_triage(rng)
         entry = service.register(triage)
         own_waiting.append(entry)
         entries.append(entry)

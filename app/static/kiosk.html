@@ -1,45 +1,205 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="admin">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
   <title>HQMS · Reception kiosk</title>
   <link rel="stylesheet" href="/static/css/app.css">
 </head>
-<body>
-  <main class="page kiosk">
-    <header><p class="eyebrow">Hospital Queue Management</p><h1>Check in</h1><p>Select the triage level provided by reception.</p></header>
-    <section class="triage-buttons" aria-label="Triage level">
-      <button id="btn-emergency" class="triage emergency" type="button">Emergency</button>
-      <button id="btn-urgent" class="triage urgent" type="button">Urgent</button>
-      <button id="btn-routine" class="triage routine" type="button">Routine</button>
+<body class="kiosk-page">
+  <main class="kiosk-shell">
+    <header class="kiosk-header">
+      <div class="kiosk-brand">
+        <span class="kiosk-mark" aria-hidden="true">HQ</span>
+        <div>
+          <p class="kiosk-eyebrow">Hospital Queue Management</p>
+          <h1 class="kiosk-title">Check in</h1>
+        </div>
+      </div>
+      <p id="kiosk-clock" class="kiosk-clock" aria-label="Current time"></p>
+    </header>
+
+    <p id="offline-banner" class="kiosk-banner kiosk-banner--warning" role="status" hidden>
+      Connection lost. Check-in will resume automatically when the kiosk reconnects.
+    </p>
+
+    <section class="kiosk-step" aria-labelledby="kiosk-instruction">
+      <h2 id="kiosk-instruction" class="kiosk-instruction">Select the priority level provided by reception.</h2>
+      <p class="kiosk-note">No name, phone number, or ID is needed. Only an anonymous ticket is created.</p>
+
+      <div class="kiosk-triage" role="group" aria-label="Triage level">
+        <button id="btn-emergency" class="kiosk-triage-btn kiosk-triage-btn--1" type="button">
+          <span class="kiosk-triage-label">Emergency</span>
+          <span class="kiosk-triage-hint">Life-threatening · seen first</span>
+          <span class="kiosk-triage-key" aria-hidden="true">1</span>
+        </button>
+        <button id="btn-urgent" class="kiosk-triage-btn kiosk-triage-btn--2" type="button">
+          <span class="kiosk-triage-label">Urgent</span>
+          <span class="kiosk-triage-hint">Needs attention soon</span>
+          <span class="kiosk-triage-key" aria-hidden="true">2</span>
+        </button>
+        <button id="btn-routine" class="kiosk-triage-btn kiosk-triage-btn--3" type="button">
+          <span class="kiosk-triage-label">Routine</span>
+          <span class="kiosk-triage-hint">Standard visit</span>
+          <span class="kiosk-triage-key" aria-hidden="true">3</span>
+        </button>
+      </div>
     </section>
-    <p id="error-banner" class="banner error" role="alert" hidden></p>
-    <section id="ticket-result" class="ticket-result" aria-live="polite" hidden>
-      <p>Your ticket</p><strong id="ticket-code"></strong><span>Please wait for your ticket to be called.</span>
-    </section>
+
+    <p id="error-banner" class="kiosk-banner kiosk-banner--error" role="alert" hidden></p>
+
+    <footer class="kiosk-footer">
+      <span>Need help? Ask at reception.</span>
+      <button id="kiosk-sound" class="kiosk-sound" type="button" aria-pressed="false">Enable sound</button>
+    </footer>
   </main>
+
+  <section id="ticket-result" class="kiosk-result" role="dialog" aria-modal="true" aria-labelledby="ticket-heading" hidden>
+    <div class="kiosk-result-card">
+      <p id="ticket-heading" class="kiosk-result-eyebrow">Your ticket</p>
+      <strong id="ticket-code" class="kiosk-result-code"></strong>
+      <p class="kiosk-result-copy">Please wait for your ticket to be called on the waiting-room screen.</p>
+      <p id="ticket-priority" class="kiosk-result-priority"></p>
+      <p class="kiosk-result-timer" id="ticket-timer" aria-live="polite"></p>
+    </div>
+  </section>
+
   <script src="/static/js/common.js"></script>
   <script>
-    const buttons = [
-      ["btn-emergency", 1], ["btn-urgent", 2], ["btn-routine", 3],
-    ];
-    for (const [id, triage] of buttons) {
+    "use strict";
+    const IDLE_RESET_MS = 8000;
+    const TRIAGE = {
+      "btn-emergency": { level: 1, label: "Emergency" },
+      "btn-urgent": { level: 2, label: "Urgent" },
+      "btn-routine": { level: 3, label: "Routine" },
+    };
+    const buttons = Object.keys(TRIAGE).map((id) => document.getElementById(id));
+    const result = document.getElementById("ticket-result");
+    const codeEl = document.getElementById("ticket-code");
+    const priorityEl = document.getElementById("ticket-priority");
+    const timerEl = document.getElementById("ticket-timer");
+    const offlineBanner = document.getElementById("offline-banner");
+    const soundButton = document.getElementById("kiosk-sound");
+    let soundEnabled = false;
+    let resetTimer = null;
+    let tickTimer = null;
+    let audioContext = null;
+    let busy = false;
+
+    const reduceMotion = window.matchMedia
+      ? window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      : false;
+    if (reduceMotion) document.documentElement.dataset.reducedMotion = "true";
+
+    function chime() {
+      if (!soundEnabled) return;
+      try {
+        const AudioCtor = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtor) return;
+        audioContext = audioContext || new AudioCtor();
+        if (audioContext.state === "suspended") audioContext.resume();
+        const now = audioContext.currentTime;
+        [880, 1175].forEach((frequency, index) => {
+          const oscillator = audioContext.createOscillator();
+          const gain = audioContext.createGain();
+          oscillator.type = "sine";
+          oscillator.frequency.value = frequency;
+          gain.gain.setValueAtTime(0.0001, now + index * 0.12);
+          gain.gain.exponentialRampToValueAtTime(0.18, now + index * 0.12 + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + index * 0.12 + 0.22);
+          oscillator.connect(gain).connect(audioContext.destination);
+          oscillator.start(now + index * 0.12);
+          oscillator.stop(now + index * 0.12 + 0.25);
+        });
+      } catch (_error) {
+        /* sound is optional */
+      }
+    }
+
+    soundButton.addEventListener("click", () => {
+      soundEnabled = !soundEnabled;
+      soundButton.setAttribute("aria-pressed", String(soundEnabled));
+      soundButton.textContent = soundEnabled ? "Sound on" : "Enable sound";
+      if (soundEnabled) chime();
+    });
+
+    function updateClock() {
+      const now = new Date();
+      document.getElementById("kiosk-clock").textContent = now.toLocaleTimeString([], {
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+    }
+    updateClock();
+    window.setInterval(updateClock, 15000);
+
+    function setOffline(offline) {
+      offlineBanner.hidden = !offline;
+    }
+    window.addEventListener("offline", () => setOffline(true));
+    window.addEventListener("online", () => setOffline(false));
+    if (navigator.onLine === false) setOffline(true);
+
+    function setBusy(nextBusy) {
+      busy = nextBusy;
+      buttons.forEach((button) => {
+        button.disabled = nextBusy;
+      });
+    }
+
+    function hideResult() {
+      result.hidden = true;
+      window.clearTimeout(resetTimer);
+      window.clearInterval(tickTimer);
+      resetTimer = null;
+      tickTimer = null;
+    }
+
+    function showResult(entry, levelLabel) {
+      codeEl.textContent = entry.ticket_code;
+      priorityEl.textContent = `${levelLabel} priority`;
+      let remaining = Math.round(IDLE_RESET_MS / 1000);
+      timerEl.textContent = `Returning to check-in in ${remaining}s`;
+      tickTimer = window.setInterval(() => {
+        remaining -= 1;
+        timerEl.textContent =
+          remaining > 0 ? `Returning to check-in in ${remaining}s` : "Returning to check-in";
+      }, 1000);
+      result.hidden = false;
+      codeEl.focus();
+      window.clearTimeout(resetTimer);
+      resetTimer = window.setTimeout(hideResult, IDLE_RESET_MS);
+      chime();
+    }
+
+    result.addEventListener("click", () => {
+      hideResult();
+      buttons[0].focus();
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && !result.hidden) hideResult();
+    });
+
+    for (const id of Object.keys(TRIAGE)) {
       document.getElementById(id).addEventListener("click", async (event) => {
-        const button = event.currentTarget;
-        button.disabled = true;
+        if (busy || !result.hidden) return;
+        setBusy(true);
         clearError("error-banner");
         try {
           const entry = await api("/patients", {
-            method: "POST", body: JSON.stringify({ triage_level: triage }),
+            method: "POST",
+            body: JSON.stringify({ triage_level: TRIAGE[id].level, auto_route: true }),
           });
-          document.getElementById("ticket-code").textContent = entry.ticket_code;
-          document.getElementById("ticket-result").hidden = false;
-          window.setTimeout(() => { document.getElementById("ticket-result").hidden = true; }, 5000);
+          showResult(entry, TRIAGE[id].label);
         } catch (error) {
-          showError("error-banner", error.message || "Unable to register. Please try again.");
+          const message =
+            error.code === "NETWORK_ERROR" || !navigator.onLine
+              ? "Cannot reach the queue right now. Please try again."
+              : error.message || "Unable to register. Please try again.";
+          showError("error-banner", message);
         } finally {
-          button.disabled = false;
+          setBusy(false);
         }
       });
     }

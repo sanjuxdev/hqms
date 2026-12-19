@@ -2,7 +2,7 @@
 
 import time
 from collections.abc import Generator
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 import pandas as pd
 import pytest
@@ -27,6 +27,7 @@ from app.services.analytics_service import (
 )
 from app.services.queue_service import QueueService
 from app.synthetic import generate
+from tests.auth_util import authenticate_client
 
 
 @pytest.fixture
@@ -36,9 +37,12 @@ def analytics_client(session: Session, doctors: list[object]) -> Generator[TestC
         yield session
 
     app.dependency_overrides[get_db] = override_get_db
+    client = TestClient(app)
+    authenticate_client(client, session, role="ADMIN")
     try:
-        yield TestClient(app)
+        yield client
     finally:
+        client.close()
         app.dependency_overrides.pop(get_db, None)
         app.dependency_overrides.pop(get_service, None)
         app.dependency_overrides.pop(get_analytics_service, None)
@@ -185,7 +189,9 @@ def test_emergency_wait_lower_than_routine_on_synthetic_day(
 ) -> None:
     """FR-03/FR-12: priority queue behavior yields lower average emergency waits."""
     generate(session, clock, count=140, seed=42)
-    result = AnalyticsService(session).summary()
+    result = AnalyticsService(session).summary(
+        start_date=date(2026, 1, 1), end_date=date(2026, 12, 31)
+    )
     emergency = result["by_triage"]["EMERGENCY"]["wait_mean_min"]
     routine = result["by_triage"]["ROUTINE"]["wait_mean_min"]
     assert emergency is not None and routine is not None
@@ -281,7 +287,7 @@ def test_stats_response_time_under_300ms_with_500_entries(
         )
     session.commit()
     started = time.perf_counter()
-    response = analytics_client.get("/api/stats/summary")
+    response = analytics_client.get("/api/stats/summary?start_date=2026-01-01&end_date=2026-01-01")
     elapsed = time.perf_counter() - started
     assert response.status_code == 200
     assert response.json()["total_entries"] == 500

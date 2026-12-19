@@ -1,7 +1,10 @@
 """Shared deterministic test fixtures."""
 
+import os
 from collections.abc import Generator
 from datetime import datetime, timedelta
+
+os.environ.setdefault("HQMS_DISABLE_DOTENV", "1")
 
 import pytest
 from sqlalchemy import create_engine, event

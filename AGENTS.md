@@ -31,6 +31,20 @@ You are helping build the Hospital Queue Management System. Follow these rules o
 - [ ] `pytest -q` green
 - [ ] Docs updated if contracts changed
 
+## Frontend stack (upgrade phase)
+- The staff/admin UI is a Vite + React + TypeScript + Tailwind SPA in `frontend/`.
+  A build step and npm toolchain are allowed for this app only.
+- Kiosk and waiting-room display remain small, dependency-free HTML pages in
+  `frontend/public/`; they must not require a build to be edited.
+- The built SPA is served by FastAPI from `frontend/dist`. `npm run build` must
+  succeed before a phase gate passes; built assets are not committed.
+- All existing UI contracts stay: `textContent` only, no `innerHTML`, the kiosk
+  and display never show anything beyond ticket codes, and the console keeps its
+  single-flight action guard.
+- No Supabase key may ever be shipped to the browser. All Supabase calls are
+  server-mediated; the browser only holds an HttpOnly session cookie and a CSRF token.
+- Authentication and RBAC are enforced in FastAPI dependencies, never only in the UI.
+
 ## Upgrade phases
 - Keep all existing architecture, privacy and style rules.
 - One upgrade phase at a time. Stop after its GATE and show the real command output.

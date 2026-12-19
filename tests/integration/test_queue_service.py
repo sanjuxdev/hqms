@@ -211,3 +211,20 @@ def test_call_next_expires_stale_before_calling(
     called = service.call_next(doctors[1].id)  # type: ignore[attr-defined]
     assert stale.status == Status.NO_SHOW.value
     assert called.id == next_entry.id
+
+
+def test_background_expiry_preserves_called_emergency(
+    session: object, doctors: list[object], clock: object
+) -> None:
+    """Background no-show sweep must never drop a CALLED emergency patient."""
+    service = QueueService(session, clock=clock, grace_minutes=10)  # type: ignore[arg-type]
+    emergency = service.register(TriageLevel.EMERGENCY)
+    routine = service.register(TriageLevel.ROUTINE)
+    service.call_next(doctors[0].id)  # type: ignore[attr-defined]
+    service.call_next(doctors[1].id)  # type: ignore[attr-defined]
+    clock.advance(minutes=15)  # type: ignore[attr-defined]
+
+    expired = service.expire_called(preserve_emergencies=True)
+    assert expired == 1
+    assert session.get(type(emergency), emergency.id).status == Status.CALLED.value  # type: ignore[attr-defined]
+    assert session.get(type(routine), routine.id).status == Status.NO_SHOW.value  # type: ignore[attr-defined]

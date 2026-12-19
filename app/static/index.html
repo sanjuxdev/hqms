@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>HQMS Mission Control</title>
+  <link rel="stylesheet" href="/static/css/app.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "/static/vendor/three/build/three.module.js",
+        "three/addons/": "/static/vendor/three/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <canvas id="clinic-canvas" aria-label="3D hospital clinic mission control"></canvas>
+
+  <header class="hud-top">
+    <div class="glass-panel brand">
+      <span class="brand-dot" aria-hidden="true"></span>
+      <span class="brand-title">HQMS Mission Control</span>
+    </div>
+
+    <nav class="glass-panel nav-links" aria-label="Primary navigation">
+      <a class="nav-link" href="/kiosk.html">Kiosk</a>
+      <a class="nav-link" href="/console.html">Console</a>
+      <a class="nav-link" href="/display.html">Display</a>
+      <a class="nav-link" href="/dashboard.html">Dashboard</a>
+    </nav>
+
+    <div class="glass-panel mode-switch" role="group" aria-label="Data source mode">
+      <button id="mode-live" class="btn is-active" type="button">Live</button>
+      <button id="mode-sim" class="btn" type="button">Simulation</button>
+    </div>
+  </header>
+
+  <div id="sim-banner" class="glass-panel sim-banner" hidden role="status" aria-live="polite">
+    <span class="sim-badge">SIMULATION</span>
+    <span id="sim-active-scenario" class="sim-banner-meta">No active session</span>
+    <span id="sim-clock" class="sim-banner-mono">--:-- UTC</span>
+    <span id="sim-elapsed" class="sim-banner-mono">t = 0m</span>
+    <span id="sim-server-mode" class="sim-mode-pill">autoplay</span>
+  </div>
+
+  <section id="fallback-2d" class="glass-panel fallback-2d" hidden aria-live="polite">
+    <div class="counter-label">2D Queue View (WebGL unavailable)</div>
+    <ul id="fallback-list" class="fallback-list"></ul>
+  </section>
+
+  <aside id="sim-panel" class="glass-panel sim-panel" hidden aria-label="Simulation control panel">
+    <div class="sim-panel-header">
+      <div class="sim-panel-heading">
+        <span class="sim-panel-eyebrow">SIMULATION CONTROL</span>
+        <h2 class="sim-panel-title">Clinic Scenarios</h2>
+      </div>
+      <div class="sim-panel-header-actions">
+        <button id="sim-guided-demo" class="btn sim-btn-accent" type="button">Guided demo</button>
+        <button id="sim-panel-toggle" class="btn sim-btn-outline" type="button" aria-expanded="true">Collapse</button>
+      </div>
+    </div>
+
+    <div id="sim-panel-body" class="sim-panel-body">
+      <div id="sim-error" class="sim-error" role="alert" hidden></div>
+
+      <section id="sim-guided-banner" class="sim-guided-banner" hidden aria-live="polite">
+        <div class="sim-guided-head">
+          <span class="sim-guided-kicker">GUIDED DEMO</span>
+          <strong id="sim-guided-title" class="sim-guided-title">Full Day Walkthrough</strong>
+        </div>
+        <p id="sim-guided-text" class="sim-guided-text">
+          Running full_day at 20x speed to demonstrate queue rules.
+        </p>
+        <div id="sim-guided-rules" class="sim-guided-rules">
+          <div class="sim-rule-chip" data-guided-rule="atomic_calling">
+            <div class="sim-rule-chip-head">
+              <span class="sim-rule-name">Atomic calling</span>
+              <span class="sim-rule-state">Pending</span>
+            </div>
+            <p class="sim-rule-desc">Each free active doctor atomically claims at most one waiting ticket; busy or off-duty doctors never double-claim.</p>
+          </div>
+          <div class="sim-rule-chip" data-guided-rule="fifo">
+            <div class="sim-rule-chip-head">
+              <span class="sim-rule-name">FIFO</span>
+              <span class="sim-rule-state">Pending</span>
+            </div>
+            <p class="sim-rule-desc">Within the same triage tier, earlier arrivals are served strictly first-in, first-out.</p>
+          </div>
+          <div class="sim-rule-chip" data-guided-rule="priority_order">
+            <div class="sim-rule-chip-head">
+              <span class="sim-rule-name">Priority order</span>
+              <span class="sim-rule-state">Pending</span>
+            </div>
+            <p class="sim-rule-desc">Higher-urgency Emergency cases jump ahead of Urgent and Routine queues.</p>
+          </div>
+          <div class="sim-rule-chip" data-guided-rule="aging">
+            <div class="sim-rule-chip-head">
+              <span class="sim-rule-name">Aging</span>
+              <span class="sim-rule-state">Pending</span>
+            </div>
+            <p class="sim-rule-desc">Long-waiting patients are promoted one triage tier per 60 minutes so routine waits never starve.</p>
+          </div>
+          <div class="sim-rule-chip" data-guided-rule="no_show_expiry">
+            <div class="sim-rule-chip-head">
+              <span class="sim-rule-name">No-show expiry</span>
+              <span class="sim-rule-state">Pending</span>
+            </div>
+            <p class="sim-rule-desc">Called patients who do not start within the 10-minute grace window expire to NO_SHOW, freeing the doctor.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="sim-section" aria-label="Scenarios">
+        <div class="sim-section-header">
+          <h3 class="sim-section-title">Scenarios</h3>
+          <label class="sim-seed-field" for="sim-seed">
+            <span>Seed</span>
+            <input id="sim-seed" class="sim-seed-input" type="number" min="-2147483648" max="2147483647" step="1" value="42">
+          </label>
+        </div>
+
+        <div class="sim-scenarios">
+          <article class="sim-scenario-card" data-scenario-card="opd_day">
+            <div class="sim-scenario-info">
+              <h4 class="sim-scenario-name">OPD Day</h4>
+              <p class="sim-scenario-desc">3 active doctors, steady arrivals, 5% no-show, 8-15m service.</p>
+            </div>
+            <button class="btn sim-btn-run" type="button" data-run-scenario="opd_day">Run</button>
+          </article>
+
+          <article class="sim-scenario-card" data-scenario-card="surge">
+            <div class="sim-scenario-info">
+              <h4 class="sim-scenario-name">Emergency Surge</h4>
+              <p class="sim-scenario-desc">3 active doctors with an Emergency burst (1-2/min) at t=21..30.</p>
+            </div>
+            <button class="btn sim-btn-run" type="button" data-run-scenario="surge">Run</button>
+          </article>
+
+          <article class="sim-scenario-card" data-scenario-card="staffing">
+            <div class="sim-scenario-info">
+              <h4 class="sim-scenario-name">Staffing Breaks</h4>
+              <p class="sim-scenario-desc">3 doctors with staggered breaks for Doctor 2 and Doctor 3.</p>
+            </div>
+            <button class="btn sim-btn-run" type="button" data-run-scenario="staffing">Run</button>
+          </article>
+
+          <article class="sim-scenario-card" data-scenario-card="no_show_aging">
+            <div class="sim-scenario-info">
+              <h4 class="sim-scenario-name">No-Show &amp; Aging</h4>
+              <p class="sim-scenario-desc">2 doctors, routine-heavy arrivals, 40% no-show, 60m priority aging.</p>
+            </div>
+            <button class="btn sim-btn-run" type="button" data-run-scenario="no_show_aging">Run</button>
+          </article>
+
+          <article class="sim-scenario-card" data-scenario-card="full_day">
+            <div class="sim-scenario-info">
+              <h4 class="sim-scenario-name">Full Day</h4>
+              <p class="sim-scenario-desc">240+ min clinic day combining steady OPD, surge, breaks, and aging.</p>
+            </div>
+            <button class="btn sim-btn-run" type="button" data-run-scenario="full_day">Run</button>
+          </article>
+        </div>
+      </section>
+
+      <section class="sim-section" aria-label="Playback controls">
+        <div class="sim-section-header">
+          <h3 class="sim-section-title">Playback</h3>
+          <div class="sim-speed-group" role="group" aria-label="Playback speed">
+            <button class="btn is-active" type="button" data-sim-speed="1">1x</button>
+            <button class="btn" type="button" data-sim-speed="5">5x</button>
+            <button class="btn" type="button" data-sim-speed="20">20x</button>
+          </div>
+        </div>
+        <div class="sim-playback-row">
+          <button id="sim-play" class="btn sim-btn-outline" type="button" disabled>Play</button>
+          <button id="sim-pause" class="btn sim-btn-outline" type="button" disabled>Pause</button>
+          <button id="sim-step" class="btn sim-btn-outline" type="button" disabled>Step (+5 min)</button>
+          <button id="sim-reset" class="btn sim-btn-outline" type="button" disabled>Reset</button>
+        </div>
+      </section>
+
+      <section class="sim-section" aria-label="Manual simulation controls">
+        <div class="sim-section-header">
+          <h3 class="sim-section-title">Manual Controls</h3>
+          <label class="sim-doctor-label" for="sim-doctor-select">
+            <span class="sr-only">Target doctor</span>
+            <select id="sim-doctor-select" class="sim-doctor-select" disabled></select>
+          </label>
+        </div>
+        <div class="sim-actions-grid">
+          <button id="sim-add-emergency" class="btn sim-btn-triage-emergency" type="button" disabled>Add Emergency</button>
+          <button id="sim-add-urgent" class="btn sim-btn-triage-urgent" type="button" disabled>Add Urgent</button>
+          <button id="sim-add-routine" class="btn sim-btn-triage-routine" type="button" disabled>Add Routine</button>
+          <button id="sim-add-doctor" class="btn sim-btn-outline" type="button" disabled>Add doctor</button>
+          <button id="sim-remove-doctor" class="btn sim-btn-outline" type="button" disabled>Remove doctor</button>
+          <button id="sim-call-next" class="btn sim-btn-outline" type="button" disabled>Call next</button>
+          <button id="sim-start" class="btn sim-btn-outline" type="button" disabled>Start</button>
+          <button id="sim-complete" class="btn sim-btn-outline" type="button" disabled>Complete</button>
+          <button id="sim-no-show" class="btn sim-btn-outline" type="button" disabled>No-show</button>
+        </div>
+      </section>
+
+      <section class="sim-section" aria-label="Average wait time chart">
+        <div class="sim-section-header">
+          <h3 class="sim-section-title">Live Mean Wait (min)</h3>
+        </div>
+        <div class="sim-chart-wrap">
+          <canvas id="sim-wait-chart" aria-label="Live mean wait time chart"></canvas>
+          <p id="sim-chart-fallback" class="sim-empty-note" hidden>Chart library unavailable.</p>
+        </div>
+      </section>
+
+      <section class="sim-section" aria-label="Simulation event timeline">
+        <div class="sim-section-header">
+          <h3 class="sim-section-title">Event Timeline</h3>
+        </div>
+        <ul id="sim-timeline" class="sim-timeline">
+          <li class="sim-empty-note">Start a scenario to observe queue events.</li>
+        </ul>
+      </section>
+
+      <section class="sim-section" aria-label="Saved simulation runs">
+        <div class="sim-section-header">
+          <h3 class="sim-section-title">Saved Runs</h3>
+          <button id="sim-save-run" class="btn sim-btn-accent" type="button" disabled>Save run</button>
+        </div>
+        <p id="sim-runs-empty" class="sim-empty-note">No saved simulation runs yet.</p>
+        <div class="sim-table-wrap">
+          <table id="sim-runs-table" class="sim-runs-table">
+            <thead>
+              <tr>
+                <th>Scenario</th>
+                <th>Seed</th>
+                <th>Minutes</th>
+                <th>Patients</th>
+                <th>E Wait</th>
+                <th>U Wait</th>
+                <th>R Wait</th>
+                <th>Throughput</th>
+                <th>No-Show</th>
+                <th>Saved At</th>
+              </tr>
+            </thead>
+            <tbody id="sim-runs-body"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </aside>
+
+  <footer class="hud-bottom">
+    <div class="glass-panel counters">
+      <div class="counter">
+        <span class="counter-label">Waiting</span>
+        <span id="stat-waiting" class="counter-value">0</span>
+      </div>
+      <div class="counter">
+        <span class="counter-label">Being Served</span>
+        <span id="stat-serving" class="counter-value">0</span>
+      </div>
+      <div class="counter">
+        <span class="counter-label">Avg Wait</span>
+        <span id="stat-avg-wait" class="counter-value">--</span>
+      </div>
+    </div>
+
+    <div class="controls-right">
+      <div class="glass-panel presets" role="group" aria-label="Camera presets">
+        <button class="btn is-active" type="button" data-preset="overview">Overview</button>
+        <button class="btn" type="button" data-preset="waiting">Waiting room</button>
+        <button class="btn" type="button" data-preset="doctors">Doctors</button>
+      </div>
+      <div class="glass-panel legend" aria-label="Triage legend">
+        <span class="legend-item"><span class="swatch swatch-emergency"></span>Emergency</span>
+        <span class="legend-item"><span class="swatch swatch-urgent"></span>Urgent</span>
+        <span class="legend-item"><span class="swatch swatch-routine"></span>Routine</span>
+      </div>
+    </div>
+  </footer>
+
+  <script src="/static/vendor/gsap/gsap.min.js"></script>
+  <script src="/static/vendor/chart.js/chart.umd.js"></script>
+  <script type="module" src="/static/js/ui.js"></script>
+</body>
+</html>

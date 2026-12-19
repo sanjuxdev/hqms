@@ -112,3 +112,15 @@ def test_ticket_format_pads_to_three_digits() -> None:
     assert format_ticket(TriageLevel.EMERGENCY, 1) == "E-001"
     assert format_ticket(TriageLevel.URGENT, 14) == "U-014"
     assert format_ticket(TriageLevel.ROUTINE, 103) == "R-103"
+
+
+def test_real_emergency_beats_aged_routine_at_same_effective_level() -> None:
+    """FR-03/FR-14: aging must never put a routine ticket ahead of a real emergency."""
+    arrival = datetime(2026, 1, 1, 9)
+    routine = SimpleNamespace(
+        triage_level=3, arrived_at=arrival, id=1
+    )
+    emergency = SimpleNamespace(
+        triage_level=1, arrived_at=arrival + timedelta(minutes=150), id=2
+    )
+    assert pick_next([routine, emergency], arrival + timedelta(minutes=165), 60) is emergency

@@ -1,52 +1,182 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="admin">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
   <title>HQMS · Waiting room</title>
   <link rel="stylesheet" href="/static/css/app.css">
 </head>
 <body class="display-page">
-  <main class="page display">
-    <header><p class="eyebrow">Hospital Queue Management</p><h1>Waiting room</h1></header>
-    <section>
-      <h2>Now serving</h2>
-      <ul id="now-serving" class="ticket-list" aria-live="polite"></ul>
-    </section>
-    <section>
-      <h2>Next up</h2>
-      <ol id="next-up" class="ticket-list"></ol>
-    </section>
-    <p id="display-error" class="banner error" role="status" hidden>Queue display temporarily unavailable.</p>
+  <main class="display-shell">
+    <header class="display-header">
+      <div class="display-brand">
+        <span class="display-mark" aria-hidden="true">HQ</span>
+        <div>
+          <p class="display-eyebrow">Hospital Queue Management</p>
+          <h1 class="display-title">Waiting room</h1>
+        </div>
+      </div>
+      <div class="display-meta">
+        <p id="display-clock" class="display-clock" aria-label="Current time"></p>
+        <button id="display-sound" class="display-sound" type="button" aria-pressed="false">
+          Enable sound
+        </button>
+      </div>
+    </header>
+
+    <p id="display-error" class="display-offline" role="status" hidden>
+      Queue display temporarily unavailable. Reconnecting…
+    </p>
+    <p id="display-message" class="display-message" hidden></p>
+
+    <div class="display-grid">
+      <section class="display-panel display-panel--serving" aria-labelledby="serving-heading">
+        <div class="display-panel-head">
+          <h2 id="serving-heading">Now serving</h2>
+          <span id="serving-count" class="display-count" aria-hidden="true"></span>
+        </div>
+        <ul id="now-serving" class="display-serving" aria-live="polite" aria-atomic="true"></ul>
+        <p id="serving-empty" class="display-empty" hidden>No one is being served right now.</p>
+      </section>
+
+      <section class="display-panel display-panel--next" aria-labelledby="next-heading">
+        <div class="display-panel-head">
+          <h2 id="next-heading">Next up</h2>
+        </div>
+        <ol id="next-up" class="display-next"></ol>
+        <p id="next-empty" class="display-empty" hidden>The waiting room is empty.</p>
+      </section>
+    </div>
+
+    <footer class="display-footer">
+      <p>Please listen for your ticket code. Only ticket codes are shown on this screen.</p>
+    </footer>
   </main>
+
   <script src="/static/js/common.js"></script>
   <script>
     "use strict";
-    let pollTimer;
+    let pollTimer = null;
+    let evtSource = null;
+    let soundEnabled = false;
+    let audioContext = null;
+    let lastServingSignature = "";
+
+    const servingList = document.getElementById("now-serving");
+    const nextList = document.getElementById("next-up");
+    const errorBanner = document.getElementById("display-error");
+    const servingEmpty = document.getElementById("serving-empty");
+    const nextEmpty = document.getElementById("next-empty");
+    const servingCount = document.getElementById("serving-count");
+    const messageEl = document.getElementById("display-message");
+    const soundButton = document.getElementById("display-sound");
+
+    const reduceMotion = window.matchMedia
+      ? window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      : false;
+    if (reduceMotion) document.documentElement.dataset.reducedMotion = "true";
+
+    function chime() {
+      if (!soundEnabled) return;
+      try {
+        const AudioCtor = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtor) return;
+        audioContext = audioContext || new AudioCtor();
+        if (audioContext.state === "suspended") audioContext.resume();
+        const now = audioContext.currentTime;
+        [784, 988, 1175].forEach((frequency, index) => {
+          const oscillator = audioContext.createOscillator();
+          const gain = audioContext.createGain();
+          oscillator.type = "sine";
+          oscillator.frequency.value = frequency;
+          const at = now + index * 0.14;
+          gain.gain.setValueAtTime(0.0001, at);
+          gain.gain.exponentialRampToValueAtTime(0.2, at + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.3);
+          oscillator.connect(gain).connect(audioContext.destination);
+          oscillator.start(at);
+          oscillator.stop(at + 0.32);
+        });
+      } catch (_error) {
+        /* sound is optional */
+      }
+    }
+
+    soundButton.addEventListener("click", () => {
+      soundEnabled = !soundEnabled;
+      soundButton.setAttribute("aria-pressed", String(soundEnabled));
+      soundButton.textContent = soundEnabled ? "Sound on" : "Enable sound";
+      if (soundEnabled) chime();
+    });
+
+    function updateClock() {
+      const now = new Date();
+      const time = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      const date = now.toLocaleDateString([], {
+        weekday: "long",
+        day: "numeric",
+        month: "long",
+      });
+      document.getElementById("display-clock").textContent = `${time} · ${date}`;
+    }
+    updateClock();
+    window.setInterval(updateClock, 15000);
 
     function renderSnapshot(snapshot) {
-      const serving = document.getElementById("now-serving");
-      const next = document.getElementById("next-up");
-      serving.replaceChildren();
-      next.replaceChildren();
-      for (const item of snapshot.now_serving) {
+      const serving = Array.isArray(snapshot.now_serving) ? snapshot.now_serving : [];
+      const next = Array.isArray(snapshot.next) ? snapshot.next : [];
+
+      const signature = serving.map((item) => `${item.doctor}:${item.ticket}`).join("|");
+      const changed = signature !== lastServingSignature;
+      lastServingSignature = signature;
+
+      servingList.replaceChildren();
+      serving.slice(0, 6).forEach((item, index) => {
         const row = document.createElement("li");
-        row.textContent = `${item.doctor} · ${item.ticket}`;
-        serving.append(row);
-      }
-      for (const ticket of snapshot.next) {
+        row.className = "display-serving-row";
+        const room = document.createElement("span");
+        room.className = "display-room";
+        room.textContent = item.doctor;
+        const ticket = document.createElement("span");
+        ticket.className = "display-ticket";
+        ticket.textContent = item.ticket;
+        const indexEl = document.createElement("span");
+        indexEl.className = "display-index";
+        indexEl.textContent = String(index + 1);
+        row.append(indexEl, ticket, room);
+        servingList.append(row);
+      });
+      servingEmpty.hidden = serving.length > 0;
+      servingCount.textContent = serving.length > 0 ? `${serving.length} active` : "";
+
+      nextList.replaceChildren();
+      next.slice(0, 10).forEach((ticket, index) => {
         const row = document.createElement("li");
-        row.textContent = ticket;
-        next.append(row);
+        row.className = "display-next-row";
+        const position = document.createElement("span");
+        position.className = "display-next-pos";
+        position.textContent = String(index + 1);
+        const code = document.createElement("span");
+        code.className = "display-next-ticket";
+        code.textContent = ticket;
+        row.append(position, code);
+        nextList.append(row);
+      });
+      nextEmpty.hidden = next.length > 0;
+
+      errorBanner.hidden = true;
+      if (changed && serving.length > 0 && lastServingSignature !== "") {
+        chime();
       }
-      document.getElementById("display-error").hidden = true;
     }
 
     async function fetchSnapshot() {
       try {
-        renderSnapshot(await api("/queue/snapshot"));
+        const snapshot = await api("/queue/snapshot");
+        renderSnapshot(snapshot);
       } catch (_error) {
-        document.getElementById("display-error").hidden = false;
+        errorBanner.hidden = false;
       }
     }
 
@@ -56,22 +186,61 @@
       pollTimer = window.setInterval(fetchSnapshot, 2000);
     }
 
-    if ("EventSource" in window) {
-      const events = new EventSource("/api/stream");
-      events.onmessage = (event) => {
+    function stopPolling() {
+      if (!pollTimer) return;
+      window.clearInterval(pollTimer);
+      pollTimer = null;
+    }
+
+    async function loadDisplayMessage() {
+      try {
+        const settings = await api("/settings/public");
+        if (settings && typeof settings.display_message === "string" && settings.display_message.trim()) {
+          messageEl.textContent = settings.display_message.trim();
+          messageEl.hidden = false;
+        } else {
+          messageEl.hidden = true;
+        }
+      } catch (_error) {
+        messageEl.hidden = true;
+      }
+    }
+
+    function connectStream() {
+      if (!("EventSource" in window)) {
+        startPolling();
+        return;
+      }
+      if (evtSource) evtSource.close();
+      evtSource = new EventSource("/api/stream");
+      evtSource.onopen = () => {
+        stopPolling();
+        errorBanner.hidden = true;
+      };
+      evtSource.onmessage = (event) => {
         try {
           renderSnapshot(JSON.parse(event.data));
         } catch (_error) {
-          document.getElementById("display-error").hidden = false;
+          errorBanner.hidden = false;
         }
       };
-      events.onerror = () => {
-        events.close();
+      evtSource.onerror = () => {
+        errorBanner.hidden = false;
+        if (evtSource) {
+          evtSource.close();
+          evtSource = null;
+        }
         startPolling();
+        window.setTimeout(() => {
+          if (document.visibilityState === "visible") connectStream();
+        }, 4000);
       };
-    } else {
-      startPolling();
     }
+
+    renderSnapshot({ now_serving: [], next: [] });
+    lastServingSignature = "";
+    loadDisplayMessage();
+    connectStream();
   </script>
 </body>
 </html>

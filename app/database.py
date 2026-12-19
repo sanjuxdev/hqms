@@ -12,8 +12,13 @@ class Base(DeclarativeBase):
     """Base class for HQMS ORM models."""
 
 
-connect_args = {"check_same_thread": False} if settings.db_url.startswith("sqlite") else {}
-engine = create_engine(settings.db_url, connect_args=connect_args)
+is_sqlite = settings.db_url.startswith("sqlite")
+connect_args = {"check_same_thread": False} if is_sqlite else {}
+engine_kwargs: dict[str, object] = {"connect_args": connect_args}
+if not is_sqlite:
+    engine_kwargs.update({"pool_pre_ping": True, "pool_size": 5, "max_overflow": 5})
+
+engine = create_engine(settings.db_url, **engine_kwargs)
 SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 
 

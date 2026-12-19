@@ -1,5 +1,6 @@
 """Metrics calculated from persisted, anonymized queue-entry timestamps."""
 
+from datetime import UTC, date, datetime
 from typing import Any
 
 import pandas as pd
@@ -19,9 +20,25 @@ COLUMNS = (
 TRIAGE_NAMES = {1: "EMERGENCY", 2: "URGENT", 3: "ROUTINE"}
 
 
-def load_entries_df(session: Session) -> pd.DataFrame:
+def _resolve_date_range(
+    start_date: date | None,
+    end_date: date | None,
+) -> tuple[date, date]:
+    """Default analytics queries to today (UTC) when no date range is provided."""
+    today = datetime.now(UTC).date()
+    start = start_date or end_date or today
+    end = end_date or start_date or today
+    return start, end
+
+
+def load_entries_df(
+    session: Session,
+    start_date: date | None = None,
+    end_date: date | None = None,
+) -> pd.DataFrame:
     """Read queue records into the stable, analytics-only dataframe schema."""
-    rows = QueueRepository(session).list_entries()
+    start, end = _resolve_date_range(start_date, end_date)
+    rows = QueueRepository(session).list_entries(start_date=start, end_date=end)
     return pd.DataFrame(
         [
             {
@@ -45,13 +62,31 @@ class AnalyticsService:
     def __init__(self, session: Session) -> None:
         self.session = session
 
-    def summary(self) -> dict[str, Any]:
+    def summary(
+        self,
+        start_date: date | None = None,
+        end_date: date | None = None,
+    ) -> dict[str, Any]:
         """Return the current metric summary."""
-        return summary(load_entries_df(self.session))
+        return summary(load_entries_df(self.session, start_date=start_date, end_date=end_date))
 
-    def hourly(self) -> list[dict[str, Any]]:
+    def hourly(
+        self,
+        start_date: date | None = None,
+        end_date: date | None = None,
+    ) -> list[dict[str, Any]]:
         """Return current hourly arrivals and completions."""
-        return hourly(load_entries_df(self.session))
+        return hourly(load_entries_df(self.session, start_date=start_date, end_date=end_date))
+
+    def entries_for_export(
+        self,
+        start_date: date | None = None,
+        end_date: date | None = None,
+    ) -> tuple[date, date, list[Any]]:
+        """Return the resolved range and queue entries for a CSV export."""
+        start, end = _resolve_date_range(start_date, end_date)
+        rows = QueueRepository(self.session).list_entries(start_date=start, end_date=end)
+        return start, end, rows
 
 
 def _minutes(series: pd.Series) -> float | None:
@@ -66,7 +101,8 @@ def summary(df: pd.DataFrame) -> dict[str, Any]:
     data = df.copy()
     for column in ("arrived_at", "started_at", "completed_at"):
         if column not in data:
-            data[column] = pd.NaT
+            data[column] = pd.Series(dtype="datetime64[ns]")
+        data[column] = pd.to_datetime(data[column], errors="coerce")
     if data.empty:
         return {
             "total_entries": 0,

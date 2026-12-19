@@ -18,7 +18,7 @@ class QueueCandidate(Protocol):
 
 ALLOWED: dict[Status, set[Status]] = {
     Status.WAITING: {Status.CALLED, Status.CANCELLED},
-    Status.CALLED: {Status.IN_SERVICE, Status.NO_SHOW},
+    Status.CALLED: {Status.IN_SERVICE, Status.NO_SHOW, Status.WAITING},
     Status.IN_SERVICE: {Status.COMPLETED},
     Status.COMPLETED: set(),
     Status.NO_SHOW: set(),
@@ -61,17 +61,22 @@ def pick_next(
         raise ValueError("aging_minutes must be non-negative")
     if aging_minutes and now is None:
         raise ValueError("now is required when aging is enabled")
-    return min(
-        waiting,
-        key=lambda entry: (
+
+    def priority_key(entry: QueueCandidate) -> tuple[int, int, datetime, int]:
+        level = (
             effective_level(entry.triage_level, entry.arrived_at, now, aging_minutes)
             if now is not None
-            else entry.triage_level,
-            entry.arrived_at,
-            entry.id,
-        ),
-        default=None,
-    )
+            else entry.triage_level
+        )
+        # An aged-up ticket may reach level 1, but a genuinely triaged emergency
+        # must never be overtaken by it at the same effective level.
+        aged_into_emergency = int(
+            level == int(TriageLevel.EMERGENCY)
+            and entry.triage_level != int(TriageLevel.EMERGENCY)
+        )
+        return (level, aged_into_emergency, entry.arrived_at, entry.id)
+
+    return min(waiting, key=priority_key, default=None)
 
 
 def format_ticket(triage: TriageLevel, seq: int) -> str:

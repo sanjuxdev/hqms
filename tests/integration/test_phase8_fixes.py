@@ -18,6 +18,7 @@ from app.errors import DoctorBusy
 from app.main import app
 from app.models import Doctor, Patient, QueueEntry
 from app.services.queue_service import QueueService
+from tests.auth_util import authenticate_client
 
 
 def test_parallel_register_no_integrity_error(tmp_path: Path) -> None:
@@ -149,6 +150,7 @@ def test_api_timestamps_have_trailing_z(session: Session) -> None:
     app.dependency_overrides[dependencies.get_db] = lambda: session
     try:
         client = TestClient(app)
+        authenticate_client(client, session, role="ADMIN")
         reg = client.post("/api/patients", json={"triage_level": 1})
         assert reg.status_code == 201
         assert reg.json()["arrived_at"].endswith("Z")
@@ -174,7 +176,7 @@ def test_api_timestamps_have_trailing_z(session: Session) -> None:
         assert events.status_code == 200
         assert events.json()[0]["occurred_at"].endswith("Z")
 
-        hourly = client.get("/api/stats/hourly")
+        hourly = client.get("/api/stats/hourly?start_date=2026-01-12&end_date=2026-01-12")
         assert hourly.status_code == 200
         assert hourly.json()[0]["hour"].endswith("Z")
     finally:
@@ -196,8 +198,10 @@ def test_synthetic_preserves_active_and_waiting_and_no_future_timestamps(
 
     monkeypatch.setattr(settings, "dev_enabled", True)
     app.dependency_overrides[dependencies.get_service] = lambda: svc
+    app.dependency_overrides[dependencies.get_db] = lambda: session
     try:
         client = TestClient(app)
+        authenticate_client(client, session, role="ADMIN")
         res = client.post("/api/dev/synthetic", json={"count": 10, "seed": 42})
         assert res.status_code == 201
         assert res.json()["created"] == 10

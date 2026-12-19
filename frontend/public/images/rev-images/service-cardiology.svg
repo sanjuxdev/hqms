@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 600 600" role="img">
+  <title>Editorial engraving diagram</title>
+  <defs>
+    <linearGradient id="wash" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffd9cb"/>
+      <stop offset="0.52" stop-color="#fbe9b7"/>
+      <stop offset="1" stop-color="#e1fdce"/>
+    </linearGradient>
+    <clipPath id="crop"><rect  /></clipPath>
+  </defs>
+  <rect width="600" height="600" fill="url(#wash)"/>
+  <g class="grid" stroke="#18181b" stroke-width="0.6" opacity="0.16"><path d="M150 0V600M0 150H600" /><path d="M300 0V600M0 300H600" /><path d="M450 0V600M0 450H600" /></g>
+  <g transform="translate(18 26) scale(0.94)">
+    <image href="vita-hero-engraving.png" x="0" y="0" width="600" height="600" preserveAspectRatio="xMidYMid meet"/>
+  </g>
+  <g class="motif" stroke-width="1.4"><path d="M300 410c-26-20-66-14-78 22-14 42 24 96 78 132 54-36 92-90 78-132-12-36-52-42-78-22ZM288 404v-38m24 38v-52m-48 50-16-30m88 30 20-30"/></g>
+  <style>
+    .grid,.motif{fill:none;stroke:#18181b;stroke-linecap:round;stroke-linejoin:round}
+    .motif{opacity:0.85}
+    image{mix-blend-mode:multiply}
+  </style>
+</svg>

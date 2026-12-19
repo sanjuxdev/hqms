@@ -10,6 +10,7 @@ from app.database import get_db
 from app.enums import TriageLevel
 from app.main import app
 from app.repositories import QueueRepository
+from tests.auth_util import authenticate_client
 
 
 @pytest.fixture
@@ -25,9 +26,12 @@ def client(session: Session) -> Generator[TestClient, None, None]:
         yield session
 
     app.dependency_overrides[get_db] = override_get_db
+    client = TestClient(app)
+    authenticate_client(client, session, role="ADMIN")
     try:
-        yield TestClient(app)
+        yield client
     finally:
+        client.close()
         app.dependency_overrides.pop(get_db, None)
 
 
@@ -37,10 +41,55 @@ def _register(client: TestClient, triage: TriageLevel) -> dict[str, object]:
     return response.json()
 
 
+def test_protected_routes_require_a_session(session: Session) -> None:
+    """F2: queue and analytics routes reject anonymous callers with 401."""
+    def override_get_db() -> Generator[Session, None, None]:
+        yield session
+
+    app.dependency_overrides[get_db] = override_get_db
+    try:
+        client = TestClient(app)
+        for path in ("/api/queue", "/api/doctors", "/api/events", "/api/stats/summary"):
+            response = client.get(path)
+            assert response.status_code == 401, path
+            assert response.json()["error"]["code"] == "UNAUTHENTICATED"
+        snapshot = client.get("/api/queue/snapshot")
+        assert snapshot.status_code == 200
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+
+
+def test_mutations_require_csrf(client: TestClient) -> None:
+    """F2: a valid session cookie without the CSRF header is rejected."""
+    headers = dict(client.headers)
+    client.headers.pop("X-CSRF-Token", None)
+    try:
+        response = client.post("/api/patients", json={"triage_level": 3})
+        assert response.status_code == 403
+        assert response.json()["error"]["code"] == "FORBIDDEN"
+    finally:
+        client.headers.update(headers)
+
+
 def test_register_returns_201_with_ticket(client: TestClient) -> None:
     """FR-01: register returns a created entry with a readable ticket."""
     result = _register(client, TriageLevel.ROUTINE)
     assert result["ticket_code"] == "R-001"
+    assert result["patient_gender"] == "OTHER"
+
+
+def test_register_accepts_synthetic_avatar_gender(client: TestClient) -> None:
+    """Optional gender drives the generic live waiting-room avatar."""
+    response = client.post(
+        "/api/patients", json={"triage_level": 2, "gender": "FEMALE"}
+    )
+    assert response.status_code == 201
+    assert response.json()["patient_gender"] == "FEMALE"
+    invalid = client.post(
+        "/api/patients", json={"triage_level": 2, "gender": "UNKNOWN"}
+    )
+    assert invalid.status_code == 422
+    assert invalid.json()["error"]["code"] == "VALIDATION_ERROR"
 
 
 def test_register_invalid_triage_422(client: TestClient) -> None:
@@ -149,12 +198,15 @@ def test_error_body_shape_consistent(client: TestClient) -> None:
 def test_response_has_no_pii_fields(client: TestClient) -> None:
     """NFR-03: public entry responses expose only the declared anonymous schema."""
     response = client.post("/api/patients", json={"triage_level": 3})
+    # The registration route excludes the internal simulation flags from its
+    # public response (see response_model_exclude in app/api/patients.py).
     assert set(response.json()) == {
         "id",
         "ticket_code",
         "triage_level",
         "status",
         "doctor_id",
+        "patient_gender",
         "arrived_at",
         "called_at",
         "started_at",
@@ -224,11 +276,15 @@ def test_no_personal_fields_anywhere_in_schema(session: Session) -> None:
     """NFR-03: persistence schemas contain no direct patient identifiers."""
     from sqlalchemy import inspect
 
-    columns = {
-        column["name"].casefold()
-        for table in inspect(session.get_bind()).get_table_names()
-        for column in inspect(session.get_bind()).get_columns(table)
-    }
+    inspector = inspect(session.get_bind())
+    columns: set[str] = set()
+    for table in inspector.get_table_names():
+        names = {column["name"].casefold() for column in inspector.get_columns(table)}
+        if table == "users":
+            # Staff accounts intentionally carry a synthetic work email; no
+            # patient table and no other column may contain patient identifiers.
+            names.discard("email")
+        columns |= names
     forbidden = {
         "first_name", "last_name", "full_name", "patient_name", "phone",
         "phone_number", "email", "national_id", "ssn", "date_of_birth", "address",
